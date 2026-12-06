@@ -81,9 +81,10 @@ def start(message):
         markup.add(InlineKeyboardButton("✅ Joined Both / Check", callback_data="check_join"))
         bot.send_message(
             user_id,
-            f"👋 **Welcome {message.from_user.first_name}!**\n\nBot use karne aur paise kamane ke liye pehle hamare **Channel aur Group dono** ko join karein:\n\n1️⃣ @Realearner8\n2️⃣ @Realearner80",
+            f"👋 **Welcome {message.from_user.first_name}!**\n\nBot use karne aur paise kamane ke liye pehle hamare **Channel aur Group dono** ko join karein:\n\n1️⃣ https://t.me/Realearner8\n2️⃣ https://t.me/Realearner80",
             reply_markup=markup,
-            parse_mode="Markdown"
+            parse_mode="Markdown",
+            disable_web_page_preview=True
         )
     else:
         verify_and_reward(user_id)
@@ -131,10 +132,21 @@ def refer_link(message):
         return start(message)
     bot_username = bot.get_me().username
     link = f"https://t.me/{bot_username}?start={user_id}"
+    
+    markup = InlineKeyboardMarkup()
+    markup.add(InlineKeyboardButton("📢 Official Channel", url="https://t.me/Realearner8"))
+    markup.add(InlineKeyboardButton("👥 Official Group", url="https://t.me/Realearner80"))
+    
     bot.send_message(
         user_id,
-        f"🔗 **Aapka Referral Link:**\n`{link}`\n\n🎁 Har friend ke Channel (@Realearner8) aur Group (@Realearner80) join karne par aapko **₹{REFER_BONUS}** milenge!",
-        parse_mode="Markdown"
+        f"🎁 **Har Valid Refer par ₹{REFER_BONUS} Kamayein!**\n\n"
+        f"📢 **Channel:** https://t.me/Realearner8\n"
+        f"👥 **Group:** https://t.me/Realearner80\n\n"
+        f"🔗 **Aapka Personal Referral Link (Ise Share Karein):**\n`{link}`\n\n"
+        f"⚠️ *Note: Jab aapka friend is link se bot start karke upar diye gaye Channel aur Group dono join karega, tabhi aapke wallet mein ₹{REFER_BONUS} add honge!*",
+        reply_markup=markup,
+        parse_mode="Markdown",
+        disable_web_page_preview=True
     )
 
 @bot.message_handler(func=lambda m: m.text == "💸 Withdraw")
