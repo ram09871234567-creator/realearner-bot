@@ -14,6 +14,7 @@ CHANNELS = [
 ADMIN_ID = 6674128951
 REFER_BONUS = 3
 MIN_WITHDRAW = 10
+WITHDRAW_FEE = 2  # ₹2 Withdraw Fee
 
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
@@ -140,7 +141,8 @@ def check_balance(message):
         user_id,
         f"💰 **Aapka Current Balance:** ₹{bal}\n"
         f"👥 **Total Referrals:** {total} (Active: {active})\n\n"
-        f"💸 Minimum Withdraw: ₹{MIN_WITHDRAW}",
+        f"💸 **Minimum Withdraw:** ₹{MIN_WITHDRAW}\n"
+        f"⚠️ **Withdraw Fee:** ₹{WITHDRAW_FEE}",
         parse_mode="Markdown"
     )
 
@@ -176,13 +178,29 @@ def withdraw_step1(message):
     cursor.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
     bal = cursor.fetchone()[0]
     if bal < MIN_WITHDRAW:
-        bot.send_message(user_id, f"❌ **Insufficient Balance!**\nWithdraw karne ke liye kam se kam **₹{MIN_WITHDRAW}** hone chahiye.\nAapka balance: **₹{bal}**", parse_mode="Markdown")
+        bot.send_message(
+            user_id,
+            f"❌ **Insufficient Balance!**\n"
+            f"Withdraw karne ke liye kam se kam **₹{MIN_WITHDRAW}** hone chahiye.\n"
+            f"Aapka balance: **₹{bal}**\n"
+            f"*(Note: Har withdraw par ₹{WITHDRAW_FEE} fee kategi)*",
+            parse_mode="Markdown"
+        )
     else:
+        final_payout = bal - WITHDRAW_FEE
         markup = InlineKeyboardMarkup()
         markup.add(InlineKeyboardButton("📲 UPI Transfer", callback_data="wd_UPI"))
         markup.add(InlineKeyboardButton("🛒 Amazon Gift Card", callback_data="wd_Amazon Gift Card"))
         markup.add(InlineKeyboardButton("▶️ Google Play Redeem Code", callback_data="wd_Google Play Code"))
-        bot.send_message(user_id, f"✅ Aapka Balance **₹{bal}** hai.\nPayment method chunein:", reply_markup=markup, parse_mode="Markdown")
+        bot.send_message(
+            user_id,
+            f"✅ **Aapka Balance:** ₹{bal}\n"
+            f"💸 **Withdraw Fee:** ₹{WITHDRAW_FEE}\n"
+            f"💵 **Aapko Milega:** ₹{final_payout}\n\n"
+            f"Payment method chunein:",
+            reply_markup=markup,
+            parse_mode="Markdown"
+        )
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("wd_"))
 def withdraw_method(call):
@@ -197,7 +215,6 @@ def process_withdraw(message, method):
     user_id = message.from_user.id
     details = (message.text or "").strip()
 
-    # Prevent accidental button clicks as details
     if details in ["💰 Balance", "🔗 Refer & Earn", "💸 Withdraw", "/start"] or len(details) < 5:
         msg = bot.send_message(user_id, "❌ **Invalid Details!** Kripya button dabane ke bajay apna sahi **UPI ID ya Email** type karke bhejein:", parse_mode="Markdown")
         bot.register_next_step_handler(msg, process_withdraw, method)
@@ -207,6 +224,7 @@ def process_withdraw(message, method):
     bal = cursor.fetchone()[0]
 
     if bal >= MIN_WITHDRAW:
+        final_payout = bal - WITHDRAW_FEE
         total, active, left = get_referral_stats(user_id)
         cursor.execute("UPDATE users SET balance = 0 WHERE user_id = ?", (user_id,))
         conn.commit()
@@ -214,7 +232,9 @@ def process_withdraw(message, method):
         bot.send_message(
             user_id,
             f"✅ **Withdraw Request Submitted!**\n\n"
-            f"💰 Amount: ₹{bal}\n"
+            f"💰 Total Balance: ₹{bal}\n"
+            f"💸 Fee: ₹{WITHDRAW_FEE}\n"
+            f"💵 **Net Payout:** ₹{final_payout}\n"
             f"💳 Method: {method}\n"
             f"📝 Details: `{details}`\n\n"
             f"24 ghante mein payment bhej di jayegi!",
@@ -222,14 +242,14 @@ def process_withdraw(message, method):
             reply_markup=main_menu()
         )
 
-        # Notify Admin with Real vs Fake Referral Report
         username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
         bot.send_message(
             ADMIN_ID,
             f"🔔 **NEW WITHDRAW REQUEST**\n\n"
             f"👤 **User:** {message.from_user.first_name} ({username})\n"
             f"🆔 **User ID:** `{user_id}`\n"
-            f"💰 **Amount:** ₹{bal}\n"
+            f"💰 **Requested:** ₹{bal} (Fee: ₹{WITHDRAW_FEE})\n"
+            f"💵 **Payable Amount:** ₹{final_payout}\n"
             f"💳 **Method:** {method}\n"
             f"📝 **Details:** `{details}`\n\n"
             f"📊 **Referral Audit (Real vs Fake):**\n"
