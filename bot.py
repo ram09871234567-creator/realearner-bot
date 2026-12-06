@@ -7,8 +7,10 @@ from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeybo
 
 # --- SETTINGS ---
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHANNEL_USERNAME = "@Realearner8"
-CHANNEL_LINK = "https://t.me/Realearner8"
+CHANNELS = [
+    {"username": "@Realearner8", "link": "https://t.me/Realearner8", "label": "📢 Join Channel (@Realearner8)"},
+    {"username": "@Realearner80", "link": "https://t.me/Realearner80", "label": "👥 Join Group (@Realearner80)"}
+]
 ADMIN_ID = 6674128951
 REFER_BONUS = 3
 MIN_WITHDRAW = 10
@@ -38,13 +40,16 @@ def run_web():
     port = int(os.environ.get("PORT", 8080))
     app.run(host="0.0.0.0", port=port)
 
-# --- CHECK CHANNEL MEMBERSHIP ---
-def is_joined(user_id):
-    try:
-        status = bot.get_chat_member(CHANNEL_USERNAME, user_id).status
-        return status in ['member', 'administrator', 'creator']
-    except Exception:
-        return False
+# --- CHECK BOTH CHANNEL & GROUP MEMBERSHIP ---
+def is_joined_all(user_id):
+    for ch in CHANNELS:
+        try:
+            status = bot.get_chat_member(ch["username"], user_id).status
+            if status not in ['member', 'administrator', 'creator']:
+                return False
+        except Exception:
+            return False
+    return True
 
 # --- MAIN MENU ---
 def main_menu():
@@ -69,13 +74,14 @@ def start(message):
         cursor.execute("INSERT INTO users (user_id, balance, referred_by, is_verified) VALUES (?, 0, ?, 0)", (user_id, ref_id))
         conn.commit()
 
-    if not is_joined(user_id):
+    if not is_joined_all(user_id):
         markup = InlineKeyboardMarkup()
-        markup.add(InlineKeyboardButton("📢 Join Channel", url=CHANNEL_LINK))
-        markup.add(InlineKeyboardButton("✅ Joined / Check", callback_data="check_join"))
+        for ch in CHANNELS:
+            markup.add(InlineKeyboardButton(ch["label"], url=ch["link"]))
+        markup.add(InlineKeyboardButton("✅ Joined Both / Check", callback_data="check_join"))
         bot.send_message(
             user_id,
-            f"👋 **Welcome {message.from_user.first_name}!**\n\nBot use karne aur paise kamane ke liye pehle hamara official channel join karein:\n👉 {CHANNEL_USERNAME}",
+            f"👋 **Welcome {message.from_user.first_name}!**\n\nBot use karne aur paise kamane ke liye pehle hamare **Channel aur Group dono** ko join karein:\n\n1️⃣ @Realearner8\n2️⃣ @Realearner80",
             reply_markup=markup,
             parse_mode="Markdown"
         )
@@ -93,7 +99,7 @@ def verify_and_reward(user_id):
         if ref_by:
             cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (REFER_BONUS, ref_by))
             try:
-                bot.send_message(ref_by, f"🎉 **New Referral!**\nAapke friend ne channel join kar liya hai. Aapke wallet mein **₹{REFER_BONUS}** add ho gaye hain!", parse_mode="Markdown")
+                bot.send_message(ref_by, f"🎉 **New Referral!**\nAapke friend ne channel aur group dono join kar liye hain. Aapke wallet mein **₹{REFER_BONUS}** add ho gaye hain!", parse_mode="Markdown")
             except Exception:
                 pass
         conn.commit()
@@ -101,18 +107,18 @@ def verify_and_reward(user_id):
 @bot.callback_query_handler(func=lambda call: call.data == "check_join")
 def check_join_callback(call):
     user_id = call.from_user.id
-    if is_joined(user_id):
+    if is_joined_all(user_id):
         bot.delete_message(user_id, call.message.message_id)
         verify_and_reward(user_id)
         bot.send_message(user_id, "✅ Verification Successful! Ab aap refer karke ₹3/refer kama sakte hain.", reply_markup=main_menu())
     else:
-        bot.answer_callback_query(call.id, "❌ Aapne abhi tak channel join nahi kiya hai!", show_alert=True)
+        bot.answer_callback_query(call.id, "❌ Aapne abhi tak Channel aur Group dono join nahi kiye hain!", show_alert=True)
 
 # --- MENU BUTTON HANDLERS ---
 @bot.message_handler(func=lambda m: m.text == "💰 Balance")
 def check_balance(message):
     user_id = message.from_user.id
-    if not is_joined(user_id):
+    if not is_joined_all(user_id):
         return start(message)
     cursor.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
     bal = cursor.fetchone()[0]
@@ -121,20 +127,20 @@ def check_balance(message):
 @bot.message_handler(func=lambda m: m.text == "🔗 Refer & Earn")
 def refer_link(message):
     user_id = message.from_user.id
-    if not is_joined(user_id):
+    if not is_joined_all(user_id):
         return start(message)
     bot_username = bot.get_me().username
     link = f"https://t.me/{bot_username}?start={user_id}"
     bot.send_message(
         user_id,
-        f"🔗 **Aapka Referral Link:**\n`{link}`\n\n🎁 Har friend ke channel join karne par aapko **₹{REFER_BONUS}** milenge!",
+        f"🔗 **Aapka Referral Link:**\n`{link}`\n\n🎁 Har friend ke Channel (@Realearner8) aur Group (@Realearner80) join karne par aapko **₹{REFER_BONUS}** milenge!",
         parse_mode="Markdown"
     )
 
 @bot.message_handler(func=lambda m: m.text == "💸 Withdraw")
 def withdraw_step1(message):
     user_id = message.from_user.id
-    if not is_joined(user_id):
+    if not is_joined_all(user_id):
         return start(message)
     cursor.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
     bal = cursor.fetchone()[0]
@@ -165,7 +171,6 @@ def process_withdraw(message, method):
         cursor.execute("UPDATE users SET balance = 0 WHERE user_id = ?", (user_id,))
         conn.commit()
         bot.send_message(user_id, f"✅ **Withdraw Request Submitted!**\n\n💰 Amount: ₹{bal}\n💳 Method: {method}\n📝 Details: `{details}`\n\n24 ghante mein payment bhej di jayegi!", parse_mode="Markdown", reply_markup=main_menu())
-        # Notify Admin
         bot.send_message(
             ADMIN_ID,
             f"🔔 **NEW WITHDRAW REQUEST**\n\n👤 User: {message.from_user.first_name} (`{user_id}`)\n💰 Amount: ₹{bal}\n💳 Method: {method}\n📝 Details: `{details}`",
