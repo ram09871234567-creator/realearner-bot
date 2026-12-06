@@ -51,6 +51,18 @@ def is_joined_all(user_id):
             return False
     return True
 
+# --- CHECK REAL VS FAKE REFERRALS ---
+def get_referral_stats(referrer_id):
+    cursor.execute("SELECT user_id FROM users WHERE referred_by = ? AND is_verified = 1", (referrer_id,))
+    refs = cursor.fetchall()
+    total = len(refs)
+    active = 0
+    for (ref_uid,) in refs:
+        if is_joined_all(ref_uid):
+            active += 1
+    left = total - active
+    return total, active, left
+
 # --- MAIN MENU ---
 def main_menu():
     markup = ReplyKeyboardMarkup(resize_keyboard=True)
@@ -123,7 +135,14 @@ def check_balance(message):
         return start(message)
     cursor.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
     bal = cursor.fetchone()[0]
-    bot.send_message(user_id, f"💰 **Aapka Current Balance:** ₹{bal}\n\n💸 Minimum Withdraw: ₹{MIN_WITHDRAW}", parse_mode="Markdown")
+    total, active, left = get_referral_stats(user_id)
+    bot.send_message(
+        user_id,
+        f"💰 **Aapka Current Balance:** ₹{bal}\n"
+        f"👥 **Total Referrals:** {total} (Active: {active})\n\n"
+        f"💸 Minimum Withdraw: ₹{MIN_WITHDRAW}",
+        parse_mode="Markdown"
+    )
 
 @bot.message_handler(func=lambda m: m.text == "🔗 Refer & Earn")
 def refer_link(message):
@@ -132,18 +151,18 @@ def refer_link(message):
         return start(message)
     bot_username = bot.get_me().username
     link = f"https://t.me/{bot_username}?start={user_id}"
-    
+
     markup = InlineKeyboardMarkup()
     markup.add(InlineKeyboardButton("📢 Official Channel", url="https://t.me/Realearner8"))
     markup.add(InlineKeyboardButton("👥 Official Group", url="https://t.me/Realearner80"))
-    
+
     bot.send_message(
         user_id,
         f"🎁 **Har Valid Refer par ₹{REFER_BONUS} Kamayein!**\n\n"
         f"📢 **Channel:** https://t.me/Realearner8\n"
         f"👥 **Group:** https://t.me/Realearner80\n\n"
         f"🔗 **Aapka Personal Referral Link (Ise Share Karein):**\n`{link}`\n\n"
-        f"⚠️ *Note: Jab aapka friend is link se bot start karke upar diye gaye Channel aur Group dono join karega, tabhi aapke wallet mein ₹{REFER_BONUS} add honge!*",
+        f"⚠️ *Note: Jab aapka friend is link se bot start karke Channel aur Group dono join karega, tabhi ₹{REFER_BONUS} add honge!*",
         reply_markup=markup,
         parse_mode="Markdown",
         disable_web_page_preview=True
@@ -161,31 +180,62 @@ def withdraw_step1(message):
     else:
         markup = InlineKeyboardMarkup()
         markup.add(InlineKeyboardButton("📲 UPI Transfer", callback_data="wd_UPI"))
-        markup.add(InlineKeyboardButton("🎁 Gift Card", callback_data="wd_GiftCard"))
+        markup.add(InlineKeyboardButton("🛒 Amazon Gift Card", callback_data="wd_Amazon Gift Card"))
+        markup.add(InlineKeyboardButton("▶️ Google Play Redeem Code", callback_data="wd_Google Play Code"))
         bot.send_message(user_id, f"✅ Aapka Balance **₹{bal}** hai.\nPayment method chunein:", reply_markup=markup, parse_mode="Markdown")
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("wd_"))
 def withdraw_method(call):
-    method = call.data.split("_")[1]
+    method = call.data.split("_", 1)[1]
     user_id = call.from_user.id
     bot.delete_message(user_id, call.message.message_id)
-    prompt = "Apna **UPI ID** (jaise `name@okaxis`) likh kar bhejein:" if method == "UPI" else "Apna **Email ID** (jahan Gift Card code bhejna hai) likh kar bhejein:"
+    prompt = "Apna **UPI ID** (jaise `name@okaxis`) likh kar bhejein:" if method == "UPI" else f"Apna **Email ID** likh kar bhejein (jahan **{method}** bhejna hai):"
     msg = bot.send_message(user_id, prompt, parse_mode="Markdown")
     bot.register_next_step_handler(msg, process_withdraw, method)
 
 def process_withdraw(message, method):
     user_id = message.from_user.id
-    details = message.text.strip()
+    details = (message.text or "").strip()
+
+    # Prevent accidental button clicks as details
+    if details in ["💰 Balance", "🔗 Refer & Earn", "💸 Withdraw", "/start"] or len(details) < 5:
+        msg = bot.send_message(user_id, "❌ **Invalid Details!** Kripya button dabane ke bajay apna sahi **UPI ID ya Email** type karke bhejein:", parse_mode="Markdown")
+        bot.register_next_step_handler(msg, process_withdraw, method)
+        return
+
     cursor.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
     bal = cursor.fetchone()[0]
 
     if bal >= MIN_WITHDRAW:
+        total, active, left = get_referral_stats(user_id)
         cursor.execute("UPDATE users SET balance = 0 WHERE user_id = ?", (user_id,))
         conn.commit()
-        bot.send_message(user_id, f"✅ **Withdraw Request Submitted!**\n\n💰 Amount: ₹{bal}\n💳 Method: {method}\n📝 Details: `{details}`\n\n24 ghante mein payment bhej di jayegi!", parse_mode="Markdown", reply_markup=main_menu())
+
+        bot.send_message(
+            user_id,
+            f"✅ **Withdraw Request Submitted!**\n\n"
+            f"💰 Amount: ₹{bal}\n"
+            f"💳 Method: {method}\n"
+            f"📝 Details: `{details}`\n\n"
+            f"24 ghante mein payment bhej di jayegi!",
+            parse_mode="Markdown",
+            reply_markup=main_menu()
+        )
+
+        # Notify Admin with Real vs Fake Referral Report
+        username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
         bot.send_message(
             ADMIN_ID,
-            f"🔔 **NEW WITHDRAW REQUEST**\n\n👤 User: {message.from_user.first_name} (`{user_id}`)\n💰 Amount: ₹{bal}\n💳 Method: {method}\n📝 Details: `{details}`",
+            f"🔔 **NEW WITHDRAW REQUEST**\n\n"
+            f"👤 **User:** {message.from_user.first_name} ({username})\n"
+            f"🆔 **User ID:** `{user_id}`\n"
+            f"💰 **Amount:** ₹{bal}\n"
+            f"💳 **Method:** {method}\n"
+            f"📝 **Details:** `{details}`\n\n"
+            f"📊 **Referral Audit (Real vs Fake):**\n"
+            f"• Total Referrals: {total}\n"
+            f"• ✅ Active (Still in Channel & Group): {active}\n"
+            f"• ❌ Left (Fake/Unjoined): {left}",
             parse_mode="Markdown"
         )
 
