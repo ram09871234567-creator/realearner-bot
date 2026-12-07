@@ -19,7 +19,7 @@ WITHDRAW_FEE = 2
 # --- PRO-REWARDS TASK SETTINGS ---
 APP_LINK = "https://play.google.com/store/apps/details?id=io.prorewards.twa&pcampaignid=web_share"
 APP_REF_CODE = "PRJDA1YS"
-TASK_REWARD = 5  # Task approve hone par user ko milne wala bonus
+TASK_REWARD = 5
 
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
@@ -105,9 +105,9 @@ def start(message):
         markup.add(InlineKeyboardButton("✅ Joined Both / Check", callback_data="check_join"))
         bot.send_message(
             user_id,
-            f"👋 **Welcome {message.from_user.first_name}!**\n\nBot use karne aur paise kamane ke liye pehle hamare **Channel aur Group dono** ko join karein:\n\n1️⃣ https://t.me/Realearner8\n2️⃣ https://t.me/Realearner80",
+            f"👋 <b>Welcome {message.from_user.first_name}!</b>\n\nBot use karne aur paise kamane ke liye pehle hamare <b>Channel aur Group dono</b> ko join karein:\n\n1️⃣ https://t.me/Realearner8\n2️⃣ https://t.me/Realearner80",
             reply_markup=markup,
-            parse_mode="Markdown",
+            parse_mode="HTML",
             disable_web_page_preview=True
         )
     else:
@@ -124,7 +124,7 @@ def verify_and_reward(user_id):
         if ref_by:
             cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (REFER_BONUS, ref_by))
             try:
-                bot.send_message(ref_by, f"🎉 **New Referral!**\nAapke friend ne channel aur group dono join kar liye hain. Aapke wallet mein **₹{REFER_BONUS}** add ho gaye hain!", parse_mode="Markdown")
+                bot.send_message(ref_by, f"🎉 <b>New Referral!</b>\nAapke friend ne channel aur group dono join kar liye hain. Aapke wallet mein <b>₹{REFER_BONUS}</b> add ho gaye hain!", parse_mode="HTML")
             except Exception:
                 pass
         conn.commit()
@@ -140,7 +140,7 @@ def check_join_callback(call):
         bot.answer_callback_query(call.id, "❌ Aapne abhi tak Channel aur Group dono join nahi kiye hain!", show_alert=True)
 
 # --- APP TASK HANDLER ---
-@bot.message_handler(func=lambda m: m.text and m.text.startswith("🎁 App Task"))
+@bot.message_handler(func=lambda m: m.text and "App Task" in m.text)
 def app_task(message):
     user_id = message.from_user.id
     if not is_joined_all(user_id):
@@ -151,10 +151,10 @@ def app_task(message):
     status = row[0] if row else "none"
 
     if status == "approved":
-        bot.send_message(user_id, f"✅ Aap yeh App Task pehle hi complete kar chuke hain aur aapko **₹{TASK_REWARD}** mil chuke hain!", parse_mode="Markdown")
+        bot.send_message(user_id, f"✅ Aap yeh App Task pehle hi complete kar chuke hain aur aapko <b>₹{TASK_REWARD}</b> mil chuke hain!", parse_mode="HTML")
         return
     elif status == "pending":
-        bot.send_message(user_id, "⏳ Aapka screenshot pehle hi submit ho chuka hai aur Admin verification ke liye pending hai!", parse_mode="Markdown")
+        bot.send_message(user_id, "⏳ Aapka screenshot pehle hi submit ho chuka hai aur Admin verification ke liye pending hai!", parse_mode="HTML")
         return
 
     markup = InlineKeyboardMarkup()
@@ -163,13 +163,13 @@ def app_task(message):
 
     bot.send_message(
         user_id,
-        f"🎁 **Special Task — Turant ₹{TASK_REWARD} Kamayein!**\n\n"
-        f"1️⃣ Niche diye gaye link se **ProRewards** app download karein:\n👉 {APP_LINK}\n\n"
-        f"2️⃣ Signup karte waqt hamara Referral Code zaroor daalein (tap karke copy karein):\n🔑 `{APP_REF_CODE}`\n\n"
-        f"3️⃣ Register karne ke baad dashboard/profile ka **Screenshot** lein aur niche **📸 Submit Screenshot** button dabakar bhej dein.\n\n"
-        f"✅ Admin check karte hi aapke wallet mein **₹{TASK_REWARD}** add ho jayenge!",
+        f"🎁 <b>Special Task — Turant ₹{TASK_REWARD} Kamayein!</b>\n\n"
+        f"1️⃣ Niche diye gaye button se <b>ProRewards</b> app download karein.\n\n"
+        f"2️⃣ Signup karte waqt hamara Referral Code zaroor daalein (tap karke copy karein):\n🔑 <code>{APP_REF_CODE}</code>\n\n"
+        f"3️⃣ Register karne ke baad app ka <b>Screenshot</b> lein aur niche <b>📸 Submit Screenshot</b> button dabakar bhej dein.\n\n"
+        f"✅ Admin check karte hi aapke wallet mein <b>₹{TASK_REWARD}</b> add ho jayenge!",
         reply_markup=markup,
-        parse_mode="Markdown",
+        parse_mode="HTML",
         disable_web_page_preview=True
     )
 
@@ -182,22 +182,21 @@ def ask_task_screenshot(call):
         bot.answer_callback_query(call.id, "Aap pehle hi screenshot bhej chuke hain!", show_alert=True)
         return
 
-    msg = bot.send_message(user_id, "📸 Ab apna **ProRewards App ka Screenshot (Photo)** yahan bhejein:")
+    msg = bot.send_message(user_id, "📸 Ab apna <b>ProRewards App ka Screenshot (Photo)</b> yahan bhejein:", parse_mode="HTML")
     bot.register_next_step_handler(msg, receive_task_screenshot)
 
 def receive_task_screenshot(message):
     user_id = message.from_user.id
     if not message.photo:
-        bot.send_message(user_id, "❌ **Sirf Photo/Screenshot bhejein!** Task dubara kholne ke liye menu mein **🎁 App Task** button dabayein.", parse_mode="Markdown", reply_markup=main_menu())
+        bot.send_message(user_id, "❌ <b>Sirf Photo/Screenshot bhejein!</b> Dubara try karne ke liye menu mein <b>🎁 App Task</b> button dabayein.", parse_mode="HTML", reply_markup=main_menu())
         return
 
     photo_id = message.photo[-1].file_id
     cursor.execute("INSERT OR REPLACE INTO tasks (user_id, status) VALUES (?, 'pending')", (user_id,))
     conn.commit()
 
-    bot.send_message(user_id, "✅ **Screenshot Submit Ho Gaya!**\nAdmin verify karte hi aapke wallet mein **₹5** add ho jayenge.", parse_mode="Markdown", reply_markup=main_menu())
+    bot.send_message(user_id, f"✅ <b>Screenshot Submit Ho Gaya!</b>\nAdmin verify karte hi aapke wallet mein <b>₹{TASK_REWARD}</b> add ho jayenge.", parse_mode="HTML", reply_markup=main_menu())
 
-    # Send Screenshot to Admin with Approve/Reject Buttons
     username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
     markup = InlineKeyboardMarkup()
     markup.add(
@@ -208,14 +207,14 @@ def receive_task_screenshot(message):
         ADMIN_ID,
         photo_id,
         caption=(
-            f"📸 **NEW APP TASK PROOF**\n\n"
-            f"👤 **User:** {message.from_user.first_name} ({username})\n"
-            f"🆔 **User ID:** `{user_id}`\n"
-            f"🔑 **Expected Code:** `{APP_REF_CODE}`\n"
-            f"💰 **Reward:** ₹{TASK_REWARD}"
+            f"📸 <b>NEW APP TASK PROOF</b>\n\n"
+            f"👤 <b>User:</b> {message.from_user.first_name} ({username})\n"
+            f"🆔 <b>User ID:</b> <code>{user_id}</code>\n"
+            f"🔑 <b>Expected Code:</b> <code>{APP_REF_CODE}</code>\n"
+            f"💰 <b>Reward:</b> ₹{TASK_REWARD}"
         ),
         reply_markup=markup,
-        parse_mode="Markdown"
+        parse_mode="HTML"
     )
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("t_"))
@@ -236,17 +235,17 @@ def admin_task_decision(call):
         cursor.execute("UPDATE tasks SET status = 'approved' WHERE user_id = ?", (target_user,))
         cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (TASK_REWARD, target_user))
         conn.commit()
-        bot.edit_message_caption(call.message.caption + "\n\n✅ **STATUS: APPROVED**", ADMIN_ID, call.message.message_id, parse_mode="Markdown")
+        bot.edit_message_caption(call.message.caption + "\n\n✅ <b>STATUS: APPROVED</b>", ADMIN_ID, call.message.message_id, parse_mode="HTML")
         try:
-            bot.send_message(target_user, f"🎉 **Badhai Ho!**\nAapka ProRewards App Task approve ho gaya hai aur aapke wallet mein **₹{TASK_REWARD}** add kar diye gaye hain!", parse_mode="Markdown")
+            bot.send_message(target_user, f"🎉 <b>Badhai Ho!</b>\nAapka ProRewards App Task approve ho gaya hai aur aapke wallet mein <b>₹{TASK_REWARD}</b> add kar diye gaye hain!", parse_mode="HTML")
         except Exception:
             pass
     elif action == "reject":
         cursor.execute("UPDATE tasks SET status = 'none' WHERE user_id = ?", (target_user,))
         conn.commit()
-        bot.edit_message_caption(call.message.caption + "\n\n❌ **STATUS: REJECTED**", ADMIN_ID, call.message.message_id, parse_mode="Markdown")
+        bot.edit_message_caption(call.message.caption + "\n\n❌ <b>STATUS: REJECTED</b>", ADMIN_ID, call.message.message_id, parse_mode="HTML")
         try:
-            bot.send_message(target_user, "❌ **Task Rejected!**\nAapka screenshot sahi nahi tha ya referral code (`PRJDA1YS`) use nahi kiya gaya. Sahi screenshot dubara submit karein.", parse_mode="Markdown")
+            bot.send_message(target_user, "❌ <b>Task Rejected!</b>\nAapka screenshot sahi nahi tha ya referral code (<code>PRJDA1YS</code>) use nahi kiya gaya. Sahi screenshot dubara submit karein.", parse_mode="HTML")
         except Exception:
             pass
 
@@ -261,11 +260,11 @@ def check_balance(message):
     total, active, left = get_referral_stats(user_id)
     bot.send_message(
         user_id,
-        f"💰 **Aapka Current Balance:** ₹{bal}\n"
-        f"👥 **Total Referrals:** {total} (Active: {active})\n\n"
-        f"💸 **Minimum Withdraw:** ₹{MIN_WITHDRAW}\n"
-        f"⚠️ **Withdraw Fee:** ₹{WITHDRAW_FEE}",
-        parse_mode="Markdown"
+        f"💰 <b>Aapka Current Balance:</b> ₹{bal}\n"
+        f"👥 <b>Total Referrals:</b> {total} (Active: {active})\n\n"
+        f"💸 <b>Minimum Withdraw:</b> ₹{MIN_WITHDRAW}\n"
+        f"⚠️ <b>Withdraw Fee:</b> ₹{WITHDRAW_FEE}",
+        parse_mode="HTML"
     )
 
 @bot.message_handler(func=lambda m: m.text == "🔗 Refer & Earn")
@@ -282,13 +281,13 @@ def refer_link(message):
 
     bot.send_message(
         user_id,
-        f"🎁 **Har Valid Refer par ₹{REFER_BONUS} Kamayein!**\n\n"
-        f"📢 **Channel:** https://t.me/Realearner8\n"
-        f"👥 **Group:** https://t.me/Realearner80\n\n"
-        f"🔗 **Aapka Personal Referral Link (Ise Share Karein):**\n`{link}`\n\n"
-        f"⚠️ *Note: Jab aapka friend is link se bot start karke Channel aur Group dono join karega, tabhi ₹{REFER_BONUS} add honge!*",
+        f"🎁 <b>Har Valid Refer par ₹{REFER_BONUS} Kamayein!</b>\n\n"
+        f"📢 <b>Channel:</b> https://t.me/Realearner8\n"
+        f"👥 <b>Group:</b> https://t.me/Realearner80\n\n"
+        f"🔗 <b>Aapka Personal Referral Link (Ise Share Karein):</b>\n<code>{link}</code>\n\n"
+        f"⚠️ <i>Note: Jab aapka friend is link se bot start karke Channel aur Group dono join karega, tabhi ₹{REFER_BONUS} add honge!</i>",
         reply_markup=markup,
-        parse_mode="Markdown",
+        parse_mode="HTML",
         disable_web_page_preview=True
     )
 
@@ -302,11 +301,11 @@ def withdraw_step1(message):
     if bal < MIN_WITHDRAW:
         bot.send_message(
             user_id,
-            f"❌ **Insufficient Balance!**\n"
-            f"Withdraw karne ke liye kam se kam **₹{MIN_WITHDRAW}** hone chahiye.\n"
-            f"Aapka balance: **₹{bal}**\n"
-            f"*(Note: Har withdraw par ₹{WITHDRAW_FEE} fee kategi)*",
-            parse_mode="Markdown"
+            f"❌ <b>Insufficient Balance!</b>\n"
+            f"Withdraw karne ke liye kam se kam <b>₹{MIN_WITHDRAW}</b> hone chahiye.\n"
+            f"Aapka balance: <b>₹{bal}</b>\n"
+            f"<i>(Note: Har withdraw par ₹{WITHDRAW_FEE} fee kategi)</i>",
+            parse_mode="HTML"
         )
     else:
         final_payout = bal - WITHDRAW_FEE
@@ -316,12 +315,12 @@ def withdraw_step1(message):
         markup.add(InlineKeyboardButton("▶️ Google Play Redeem Code", callback_data="wd_Google Play Code"))
         bot.send_message(
             user_id,
-            f"✅ **Aapka Balance:** ₹{bal}\n"
-            f"💸 **Withdraw Fee:** ₹{WITHDRAW_FEE}\n"
-            f"💵 **Aapko Milega:** ₹{final_payout}\n\n"
+            f"✅ <b>Aapka Balance:</b> ₹{bal}\n"
+            f"💸 <b>Withdraw Fee:</b> ₹{WITHDRAW_FEE}\n"
+            f"💵 <b>Aapko Milega:</b> ₹{final_payout}\n\n"
             f"Payment method chunein:",
             reply_markup=markup,
-            parse_mode="Markdown"
+            parse_mode="HTML"
         )
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("wd_"))
@@ -329,16 +328,16 @@ def withdraw_method(call):
     method = call.data.split("_", 1)[1]
     user_id = call.from_user.id
     bot.delete_message(user_id, call.message.message_id)
-    prompt = "Apna **UPI ID** (jaise `name@okaxis`) likh kar bhejein:" if method == "UPI" else f"Apna **Email ID** likh kar bhejein (jahan **{method}** bhejna hai):"
-    msg = bot.send_message(user_id, prompt, parse_mode="Markdown")
+    prompt = "Apna <b>UPI ID</b> (jaise <code>name@okaxis</code>) likh kar bhejein:" if method == "UPI" else f"Apna <b>Email ID</b> likh kar bhejein (jahan <b>{method}</b> bhejna hai):"
+    msg = bot.send_message(user_id, prompt, parse_mode="HTML")
     bot.register_next_step_handler(msg, process_withdraw, method)
 
 def process_withdraw(message, method):
     user_id = message.from_user.id
     details = (message.text or "").strip()
 
-    if details in ["💰 Balance", "🔗 Refer & Earn", "💸 Withdraw", "/start"] or details.startswith("🎁 App Task") or len(details) < 5:
-        msg = bot.send_message(user_id, "❌ **Invalid Details!** Kripya button dabane ke bajay apna sahi **UPI ID ya Email** type karke bhejein:", parse_mode="Markdown")
+    if details in ["💰 Balance", "🔗 Refer & Earn", "💸 Withdraw", "/start"] or "App Task" in details or len(details) < 5:
+        msg = bot.send_message(user_id, "❌ <b>Invalid Details!</b> Kripya button dabane ke bajay apna sahi <b>UPI ID ya Email</b> type karke bhejein:", parse_mode="HTML")
         bot.register_next_step_handler(msg, process_withdraw, method)
         return
 
@@ -353,32 +352,32 @@ def process_withdraw(message, method):
 
         bot.send_message(
             user_id,
-            f"✅ **Withdraw Request Submitted!**\n\n"
+            f"✅ <b>Withdraw Request Submitted!</b>\n\n"
             f"💰 Total Balance: ₹{bal}\n"
             f"💸 Fee: ₹{WITHDRAW_FEE}\n"
-            f"💵 **Net Payout:** ₹{final_payout}\n"
+            f"💵 <b>Net Payout:</b> ₹{final_payout}\n"
             f"💳 Method: {method}\n"
-            f"📝 Details: `{details}`\n\n"
+            f"📝 Details: <code>{details}</code>\n\n"
             f"24 ghante mein payment bhej di jayegi!",
-            parse_mode="Markdown",
+            parse_mode="HTML",
             reply_markup=main_menu()
         )
 
         username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
         bot.send_message(
             ADMIN_ID,
-            f"🔔 **NEW WITHDRAW REQUEST**\n\n"
-            f"👤 **User:** {message.from_user.first_name} ({username})\n"
-            f"🆔 **User ID:** `{user_id}`\n"
-            f"💰 **Requested:** ₹{bal} (Fee: ₹{WITHDRAW_FEE})\n"
-            f"💵 **Payable Amount:** ₹{final_payout}\n"
-            f"💳 **Method:** {method}\n"
-            f"📝 **Details:** `{details}`\n\n"
-            f"📊 **Referral Audit (Real vs Fake):**\n"
+            f"🔔 <b>NEW WITHDRAW REQUEST</b>\n\n"
+            f"👤 <b>User:</b> {message.from_user.first_name} ({username})\n"
+            f"🆔 <b>User ID:</b> <code>{user_id}</code>\n"
+            f"💰 <b>Requested:</b> ₹{bal} (Fee: ₹{WITHDRAW_FEE})\n"
+            f"💵 <b>Payable Amount:</b> ₹{final_payout}\n"
+            f"💳 <b>Method:</b> {method}\n"
+            f"📝 <b>Details:</b> <code>{details}</code>\n\n"
+            f"📊 <b>Referral Audit (Real vs Fake):</b>\n"
             f"• Total Referrals: {total}\n"
             f"• ✅ Active (Still in Channel & Group): {active}\n"
             f"• ❌ Left (Fake/Unjoined): {left}",
-            parse_mode="Markdown"
+            parse_mode="HTML"
         )
 
 if __name__ == "__main__":
