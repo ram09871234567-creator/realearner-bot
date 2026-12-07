@@ -43,6 +43,21 @@ CREATE TABLE IF NOT EXISTS tasks (
 """)
 conn.commit()
 
+# --- ENSURE USER EXISTS IN DB (FIXES NONETYPE CRASH) ---
+def ensure_user(user_id, ref_id=None):
+    cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+    if not cursor.fetchone():
+        if ref_id == user_id:
+            ref_id = None
+        cursor.execute("INSERT INTO users (user_id, balance, referred_by, is_verified) VALUES (?, 0, ?, 0)", (user_id, ref_id))
+        conn.commit()
+
+def get_balance(user_id):
+    ensure_user(user_id)
+    cursor.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
+    row = cursor.fetchone()
+    return row[0] if row else 0
+
 # --- KEEP ALIVE WEB SERVER ---
 @app.route('/')
 def home():
@@ -88,15 +103,7 @@ def start(message):
     user_id = message.from_user.id
     args = message.text.split()
     ref_id = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
-
-    cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
-    user = cursor.fetchone()
-
-    if not user:
-        if ref_id == user_id:
-            ref_id = None
-        cursor.execute("INSERT INTO users (user_id, balance, referred_by, is_verified) VALUES (?, 0, ?, 0)", (user_id, ref_id))
-        conn.commit()
+    ensure_user(user_id, ref_id)
 
     if not is_joined_all(user_id):
         markup = InlineKeyboardMarkup()
@@ -116,12 +123,14 @@ def start(message):
 
 # --- VERIFY JOIN & GIVE ₹3 REFER BONUS ---
 def verify_and_reward(user_id):
+    ensure_user(user_id)
     cursor.execute("SELECT referred_by, is_verified FROM users WHERE user_id = ?", (user_id,))
     row = cursor.fetchone()
     if row and row[1] == 0:
         ref_by = row[0]
         cursor.execute("UPDATE users SET is_verified = 1 WHERE user_id = ?", (user_id,))
         if ref_by:
+            ensure_user(ref_by)
             cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (REFER_BONUS, ref_by))
             try:
                 bot.send_message(ref_by, f"🎉 <b>New Referral!</b>\nAapke friend ne channel aur group dono join kar liye hain. Aapke wallet mein <b>₹{REFER_BONUS}</b> add ho gaye hain!", parse_mode="HTML")
@@ -143,6 +152,7 @@ def check_join_callback(call):
 @bot.message_handler(func=lambda m: m.text and "App Task" in m.text)
 def app_task(message):
     user_id = message.from_user.id
+    ensure_user(user_id)
     if not is_joined_all(user_id):
         return start(message)
 
@@ -232,6 +242,7 @@ def admin_task_decision(call):
         return
 
     if action == "approve":
+        ensure_user(target_user)
         cursor.execute("UPDATE tasks SET status = 'approved' WHERE user_id = ?", (target_user,))
         cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (TASK_REWARD, target_user))
         conn.commit()
@@ -255,8 +266,7 @@ def check_balance(message):
     user_id = message.from_user.id
     if not is_joined_all(user_id):
         return start(message)
-    cursor.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
-    bal = cursor.fetchone()[0]
+    bal = get_balance(user_id)
     total, active, left = get_referral_stats(user_id)
     bot.send_message(
         user_id,
@@ -270,6 +280,7 @@ def check_balance(message):
 @bot.message_handler(func=lambda m: m.text == "🔗 Refer & Earn")
 def refer_link(message):
     user_id = message.from_user.id
+    ensure_user(user_id)
     if not is_joined_all(user_id):
         return start(message)
     bot_username = bot.get_me().username
@@ -296,8 +307,7 @@ def withdraw_step1(message):
     user_id = message.from_user.id
     if not is_joined_all(user_id):
         return start(message)
-    cursor.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
-    bal = cursor.fetchone()[0]
+    bal = get_balance(user_id)
     if bal < MIN_WITHDRAW:
         bot.send_message(
             user_id,
@@ -341,8 +351,7 @@ def process_withdraw(message, method):
         bot.register_next_step_handler(msg, process_withdraw, method)
         return
 
-    cursor.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
-    bal = cursor.fetchone()[0]
+    bal = get_balance(user_id)
 
     if bal >= MIN_WITHDRAW:
         final_payout = bal - WITHDRAW_FEE
