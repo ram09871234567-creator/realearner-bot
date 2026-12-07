@@ -14,7 +14,12 @@ CHANNELS = [
 ADMIN_ID = 6674128951
 REFER_BONUS = 3
 MIN_WITHDRAW = 10
-WITHDRAW_FEE = 2  # ₹2 Withdraw Fee
+WITHDRAW_FEE = 2
+
+# --- PRO-REWARDS TASK SETTINGS ---
+APP_LINK = "https://play.google.com/store/apps/details?id=io.prorewards.twa&pcampaignid=web_share"
+APP_REF_CODE = "PRJDA1YS"
+TASK_REWARD = 5  # Task approve hone par user ko milne wala bonus
 
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
@@ -28,6 +33,12 @@ CREATE TABLE IF NOT EXISTS users (
     balance INTEGER DEFAULT 0,
     referred_by INTEGER,
     is_verified INTEGER DEFAULT 0
+)
+""")
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS tasks (
+    user_id INTEGER PRIMARY KEY,
+    status TEXT DEFAULT 'none'
 )
 """)
 conn.commit()
@@ -68,7 +79,7 @@ def get_referral_stats(referrer_id):
 def main_menu():
     markup = ReplyKeyboardMarkup(resize_keyboard=True)
     markup.row("💰 Balance", "🔗 Refer & Earn")
-    markup.row("💸 Withdraw")
+    markup.row(f"🎁 App Task (Earn ₹{TASK_REWARD})", "💸 Withdraw")
     return markup
 
 # --- /START COMMAND ---
@@ -124,9 +135,120 @@ def check_join_callback(call):
     if is_joined_all(user_id):
         bot.delete_message(user_id, call.message.message_id)
         verify_and_reward(user_id)
-        bot.send_message(user_id, "✅ Verification Successful! Ab aap refer karke ₹3/refer kama sakte hain.", reply_markup=main_menu())
+        bot.send_message(user_id, "✅ Verification Successful! Ab aap refer karke aur task complete karke kama sakte hain.", reply_markup=main_menu())
     else:
         bot.answer_callback_query(call.id, "❌ Aapne abhi tak Channel aur Group dono join nahi kiye hain!", show_alert=True)
+
+# --- APP TASK HANDLER ---
+@bot.message_handler(func=lambda m: m.text and m.text.startswith("🎁 App Task"))
+def app_task(message):
+    user_id = message.from_user.id
+    if not is_joined_all(user_id):
+        return start(message)
+
+    cursor.execute("SELECT status FROM tasks WHERE user_id = ?", (user_id,))
+    row = cursor.fetchone()
+    status = row[0] if row else "none"
+
+    if status == "approved":
+        bot.send_message(user_id, f"✅ Aap yeh App Task pehle hi complete kar chuke hain aur aapko **₹{TASK_REWARD}** mil chuke hain!", parse_mode="Markdown")
+        return
+    elif status == "pending":
+        bot.send_message(user_id, "⏳ Aapka screenshot pehle hi submit ho chuka hai aur Admin verification ke liye pending hai!", parse_mode="Markdown")
+        return
+
+    markup = InlineKeyboardMarkup()
+    markup.add(InlineKeyboardButton("📲 Download ProRewards App", url=APP_LINK))
+    markup.add(InlineKeyboardButton("📸 Submit Screenshot", callback_data="submit_task"))
+
+    bot.send_message(
+        user_id,
+        f"🎁 **Special Task — Turant ₹{TASK_REWARD} Kamayein!**\n\n"
+        f"1️⃣ Niche diye gaye link se **ProRewards** app download karein:\n👉 {APP_LINK}\n\n"
+        f"2️⃣ Signup karte waqt hamara Referral Code zaroor daalein (tap karke copy karein):\n🔑 `{APP_REF_CODE}`\n\n"
+        f"3️⃣ Register karne ke baad dashboard/profile ka **Screenshot** lein aur niche **📸 Submit Screenshot** button dabakar bhej dein.\n\n"
+        f"✅ Admin check karte hi aapke wallet mein **₹{TASK_REWARD}** add ho jayenge!",
+        reply_markup=markup,
+        parse_mode="Markdown",
+        disable_web_page_preview=True
+    )
+
+@bot.callback_query_handler(func=lambda call: call.data == "submit_task")
+def ask_task_screenshot(call):
+    user_id = call.from_user.id
+    cursor.execute("SELECT status FROM tasks WHERE user_id = ?", (user_id,))
+    row = cursor.fetchone()
+    if row and row[0] in ["pending", "approved"]:
+        bot.answer_callback_query(call.id, "Aap pehle hi screenshot bhej chuke hain!", show_alert=True)
+        return
+
+    msg = bot.send_message(user_id, "📸 Ab apna **ProRewards App ka Screenshot (Photo)** yahan bhejein:")
+    bot.register_next_step_handler(msg, receive_task_screenshot)
+
+def receive_task_screenshot(message):
+    user_id = message.from_user.id
+    if not message.photo:
+        bot.send_message(user_id, "❌ **Sirf Photo/Screenshot bhejein!** Task dubara kholne ke liye menu mein **🎁 App Task** button dabayein.", parse_mode="Markdown", reply_markup=main_menu())
+        return
+
+    photo_id = message.photo[-1].file_id
+    cursor.execute("INSERT OR REPLACE INTO tasks (user_id, status) VALUES (?, 'pending')", (user_id,))
+    conn.commit()
+
+    bot.send_message(user_id, "✅ **Screenshot Submit Ho Gaya!**\nAdmin verify karte hi aapke wallet mein **₹5** add ho jayenge.", parse_mode="Markdown", reply_markup=main_menu())
+
+    # Send Screenshot to Admin with Approve/Reject Buttons
+    username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
+    markup = InlineKeyboardMarkup()
+    markup.add(
+        InlineKeyboardButton(f"✅ Approve (+₹{TASK_REWARD})", callback_data=f"t_approve_{user_id}"),
+        InlineKeyboardButton("❌ Reject", callback_data=f"t_reject_{user_id}")
+    )
+    bot.send_photo(
+        ADMIN_ID,
+        photo_id,
+        caption=(
+            f"📸 **NEW APP TASK PROOF**\n\n"
+            f"👤 **User:** {message.from_user.first_name} ({username})\n"
+            f"🆔 **User ID:** `{user_id}`\n"
+            f"🔑 **Expected Code:** `{APP_REF_CODE}`\n"
+            f"💰 **Reward:** ₹{TASK_REWARD}"
+        ),
+        reply_markup=markup,
+        parse_mode="Markdown"
+    )
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("t_"))
+def admin_task_decision(call):
+    if call.from_user.id != ADMIN_ID:
+        return
+    parts = call.data.split("_")
+    action = parts[1]
+    target_user = int(parts[2])
+
+    cursor.execute("SELECT status FROM tasks WHERE user_id = ?", (target_user,))
+    row = cursor.fetchone()
+    if not row or row[0] != "pending":
+        bot.answer_callback_query(call.id, "Yeh task pehle hi process ho chuka hai!", show_alert=True)
+        return
+
+    if action == "approve":
+        cursor.execute("UPDATE tasks SET status = 'approved' WHERE user_id = ?", (target_user,))
+        cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (TASK_REWARD, target_user))
+        conn.commit()
+        bot.edit_message_caption(call.message.caption + "\n\n✅ **STATUS: APPROVED**", ADMIN_ID, call.message.message_id, parse_mode="Markdown")
+        try:
+            bot.send_message(target_user, f"🎉 **Badhai Ho!**\nAapka ProRewards App Task approve ho gaya hai aur aapke wallet mein **₹{TASK_REWARD}** add kar diye gaye hain!", parse_mode="Markdown")
+        except Exception:
+            pass
+    elif action == "reject":
+        cursor.execute("UPDATE tasks SET status = 'none' WHERE user_id = ?", (target_user,))
+        conn.commit()
+        bot.edit_message_caption(call.message.caption + "\n\n❌ **STATUS: REJECTED**", ADMIN_ID, call.message.message_id, parse_mode="Markdown")
+        try:
+            bot.send_message(target_user, "❌ **Task Rejected!**\nAapka screenshot sahi nahi tha ya referral code (`PRJDA1YS`) use nahi kiya gaya. Sahi screenshot dubara submit karein.", parse_mode="Markdown")
+        except Exception:
+            pass
 
 # --- MENU BUTTON HANDLERS ---
 @bot.message_handler(func=lambda m: m.text == "💰 Balance")
@@ -215,7 +337,7 @@ def process_withdraw(message, method):
     user_id = message.from_user.id
     details = (message.text or "").strip()
 
-    if details in ["💰 Balance", "🔗 Refer & Earn", "💸 Withdraw", "/start"] or len(details) < 5:
+    if details in ["💰 Balance", "🔗 Refer & Earn", "💸 Withdraw", "/start"] or details.startswith("🎁 App Task") or len(details) < 5:
         msg = bot.send_message(user_id, "❌ **Invalid Details!** Kripya button dabane ke bajay apna sahi **UPI ID ya Email** type karke bhejein:", parse_mode="Markdown")
         bot.register_next_step_handler(msg, process_withdraw, method)
         return
