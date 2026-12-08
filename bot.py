@@ -224,6 +224,7 @@ def main_menu():
     markup.row("💼 Sell Gmail / Cloud", "⚡ VIP Pass (Instant)")
     markup.row("🎟️ Promo Code", "🏆 Leaderboard")
     markup.row("📊 My Profile", "💸 Withdraw")
+    markup.row("🆘 Support / Help")
     return markup
 
 # --- ADMIN PANEL & COMMANDS ---
@@ -575,7 +576,106 @@ def check_join_callback(call):
     else:
         bot.answer_callback_query(call.id, "❌ Aapne abhi tak Channel aur Group dono join nahi kiye hain!", show_alert=True)
 
-# --- 1. SHORTLINK TASK (DIRECT ADMIN CLICK EARNING) ---
+# --- SUPPORT / HELP HANDLER ---
+@bot.message_handler(func=lambda m: m.text == "🆘 Support / Help")
+def support_help_menu(message):
+    user_id = message.from_user.id
+    ensure_user(user_id, message.from_user.first_name or "User")
+    if not is_joined_all(user_id):
+        return start(message)
+
+    markup = InlineKeyboardMarkup()
+    markup.add(InlineKeyboardButton("💬 Message Admin / Support", callback_data="contact_admin"))
+    markup.add(InlineKeyboardButton("📢 Official Channel", url="https://t.me/Realearner8"))
+    markup.add(InlineKeyboardButton("👥 Official Group", url="https://t.me/Realearner80"))
+
+    bot.send_message(
+        user_id,
+        "🆘 <b>HELP & SUPPORT CENTER</b>\n\n"
+        "❓ <b>Aksar Puche Jane Wale Sawal (FAQ):</b>\n\n"
+        "1️⃣ <b>Refer Bonus kab milta hai?</b>\n"
+        "• Jab aapka friend aapke link se bot start karke Channel aur Group dono join karta hai, tab ₹3 add hote hain.\n\n"
+        "2️⃣ <b>Shortlink Task kaise karein?</b>\n"
+        "• Link open karke <i>'Continue with ads →'</i> dabayein, 15 second timer wait karke <i>CONTINUE</i> dabate jayein aur aakhiri page ka Secret Code bot mein daalein.\n\n"
+        "3️⃣ <b>Withdraw mein kitna time lagta hai?</b>\n"
+        "• Standard users ko <b>3 se 4 din</b> mein payment milti hai, aur <b>VIP Pass</b> members ko <b>10 minute</b> mein Instant milti hai.\n\n"
+        "👇 <i>Koi bhi dikkat ya sawal ho toh niche button dabakar seedha Admin ko message bhejein:</i>",
+        reply_markup=markup,
+        parse_mode="HTML"
+    )
+
+@bot.callback_query_handler(func=lambda call: call.data == "contact_admin")
+def ask_support_msg(call):
+    user_id = call.from_user.id
+    msg = bot.send_message(
+        user_id,
+        "✍️ Apna <b>Sawal, Problem ya Screenshot</b> niche likh kar bhejein (seedha Admin ko pahunch jayega):",
+        parse_mode="HTML"
+    )
+    bot.register_next_step_handler(msg, forward_to_admin)
+
+def forward_to_admin(message):
+    user_id = message.from_user.id
+    text = (message.text or message.caption or "").strip()
+
+    blocked = ["💰 Balance", "🔗 Refer & Earn", "📅 Daily Bonus", "🏆 Leaderboard", "💼 Sell Gmail / Cloud", "⚡ VIP Pass (Instant)", "🎟️ Promo Code", "📊 My Profile", "💸 Withdraw", "🆘 Support / Help", "/start"]
+    if text in blocked:
+        bot.send_message(user_id, "❌ Support message cancel kar diya gaya.", reply_markup=main_menu())
+        return
+
+    username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
+    markup = InlineKeyboardMarkup()
+    markup.add(InlineKeyboardButton("↩️ Reply to User", callback_data=f"sup_reply_{user_id}"))
+
+    if message.photo:
+        bot.send_photo(
+            ADMIN_ID,
+            message.photo[-1].file_id,
+            caption=(
+                f"🆘 <b>NEW SUPPORT MESSAGE (PHOTO)</b>\n\n"
+                f"👤 <b>User:</b> {html.escape(message.from_user.first_name)} ({username})\n"
+                f"🆔 <b>User ID:</b> <code>{user_id}</code>\n"
+                f"📝 <b>Message:</b> {html.escape(text) if text else 'No caption'}"
+            ),
+            reply_markup=markup,
+            parse_mode="HTML"
+        )
+    elif text:
+        bot.send_message(
+            ADMIN_ID,
+            f"🆘 <b>NEW SUPPORT MESSAGE</b>\n\n"
+            f"👤 <b>User:</b> {html.escape(message.from_user.first_name)} ({username})\n"
+            f"🆔 <b>User ID:</b> <code>{user_id}</code>\n\n"
+            f"💬 <b>Message:</b>\n{html.escape(text)}",
+            reply_markup=markup,
+            parse_mode="HTML"
+        )
+    else:
+        bot.send_message(user_id, "❌ Kripya text message ya photo bhejein.", reply_markup=main_menu())
+        return
+
+    bot.send_message(user_id, "✅ <b>Aapka message Admin ko bhej diya gaya hai!</b> Jald hi aapko yahin bot mein reply milega.", parse_mode="HTML", reply_markup=main_menu())
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("sup_reply_"))
+def admin_support_reply_prompt(call):
+    if call.from_user.id != ADMIN_ID:
+        return
+    target_user = int(call.data.split("_")[2])
+    msg = bot.send_message(ADMIN_ID, f"✍️ User <code>{target_user}</code> ko bhejne ke liye apna reply likhein:", parse_mode="HTML")
+    bot.register_next_step_handler(msg, send_admin_support_reply, target_user)
+
+def send_admin_support_reply(message, target_user):
+    reply_txt = (message.text or "").strip()
+    if not reply_txt:
+        bot.send_message(ADMIN_ID, "❌ Reply cancel (sirf text bhejein).")
+        return
+    try:
+        bot.send_message(target_user, f"📩 <b>Support Reply from Admin:</b>\n\n{html.escape(reply_txt)}", parse_mode="HTML")
+        bot.send_message(ADMIN_ID, f"✅ Reply user <code>{target_user}</code> ko bhej diya gaya hai!", parse_mode="HTML")
+    except Exception as e:
+        bot.send_message(ADMIN_ID, f"❌ Reply nahi ja saka: {e}")
+
+# --- 1. SHORTLINK TASK (CLEAR STEPS + DIRECT CLICK EARNING) ---
 @bot.message_handler(func=lambda m: m.text and "Shortlink Task" in m.text)
 def shortlink_task_handler(message):
     user_id = message.from_user.id
@@ -613,9 +713,12 @@ def shortlink_task_handler(message):
     bot.send_message(
         user_id,
         f"🔗 <b>Daily Shortlink Task — Earn ₹{sl_rew}!</b>\n\n"
-        f"1️⃣ Niche <b>🔗 Open Shortlink & Get Code</b> button par click karein.\n"
-        f"2️⃣ Page par timer/captcha complete karke aakhiri page par likha <b>Secret Code</b> dekhein.\n"
-        f"3️⃣ Wapas aakar <b>🔑 Enter Secret Code</b> dabayein aur code likhein — turant <b>₹{sl_rew}</b> milenge!",
+        f"📌 <b>Link Open Karne ke Aasaan Steps:</b>\n"
+        f"1️⃣ Niche <b>🔗 Open Shortlink & Get Code</b> button dabayein.\n"
+        f"2️⃣ Pehle page par <b>'Continue with ads →'</b> par click karein (₹5 pay nahi karna hai).\n"
+        f"3️⃣ Agle page par <b>15 second wait</b> karein aur timer khatam hone par <b>CONTINUE / DOWNLOAD</b> button dabayein (2–3 baar aisa karein).\n"
+        f"4️⃣ Aakhiri page (Pastelink) par aapko <b>Secret Code</b> likha dikhega.\n"
+        f"5️⃣ Bot mein wapas aakar <b>🔑 Enter Secret Code</b> dabayein aur code bhej kar turant <b>₹{sl_rew}</b> claim karein!",
         reply_markup=markup,
         parse_mode="HTML"
     )
@@ -877,7 +980,7 @@ def process_sell_submission(message, acc_type, rate):
     user_id = message.from_user.id
     details = (message.text or "").strip()
 
-    blocked = ["💰 Balance", "🔗 Refer & Earn", "📅 Daily Bonus", "🏆 Leaderboard", "💼 Sell Gmail / Cloud", "⚡ VIP Pass (Instant)", "🎟️ Promo Code", "📊 My Profile", "💸 Withdraw", "/start"]
+    blocked = ["💰 Balance", "🔗 Refer & Earn", "📅 Daily Bonus", "🏆 Leaderboard", "💼 Sell Gmail / Cloud", "⚡ VIP Pass (Instant)", "🎟️ Promo Code", "📊 My Profile", "💸 Withdraw", "🆘 Support / Help", "/start"]
     if details in blocked or "App Task" in details or "Map Reviews" in details or "Shortlink Task" in details or len(details) < 8:
         bot.send_message(user_id, "❌ Submission Cancel!", reply_markup=main_menu())
         return
