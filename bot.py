@@ -1,6 +1,7 @@
 import os
 import time
 import html
+import shutil
 import sqlite3
 import threading
 from flask import Flask
@@ -9,10 +10,9 @@ from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeybo
 
 # --- SETTINGS ---
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHANNELS = [
-    {"username": "@Realearner8", "link": "https://t.me/Realearner8", "label": "📢 Join Channel (@Realearner8)"},
-    {"username": "@Realearner80", "link": "https://t.me/Realearner80", "label": "👥 Join Group (@Realearner80)"}
-]
+MAIN_CHANNEL = {"username": "@Realearner8", "link": "https://t.me/Realearner8", "label": "📢 Join Channel (@Realearner8)"}
+MAIN_GROUP = {"username": "@Realearner80", "link": "https://t.me/Realearner80", "label": "👥 Join Group (@Realearner80)"}
+
 ADMIN_ID = 6674128951
 DEFAULT_UPI = "9350609552@fam"
 
@@ -27,94 +27,97 @@ WITHDRAW_FEE = 2.0
 # --- LEADERBOARD PRIZES (RANK 1 TO 10) ---
 LEADERBOARD_PRIZES = [30, 20, 15, 10, 8, 6, 5, 4, 3, 2]
 
-# --- PRO-REWARDS & MAP REVIEWS SETTINGS ---
-APP_LINK = "https://play.google.com/store/apps/details?id=io.prorewards.twa&pcampaignid=web_share"
-APP_REF_CODE = "PRJDA1YS"
-TASK_REWARD = 5.0
+# --- DEFAULT PRO-REWARDS & MAP REVIEWS SETTINGS ---
+DEFAULT_APP_LINK = "https://play.google.com/store/apps/details?id=io.prorewards.twa&pcampaignid=web_share"
+DEFAULT_APP_CODE = "PRJDA1YS"
+DEFAULT_TASK_REWARD = 5.0
 REVIEW_REWARD = 5.0
 
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
 
 # --- DATABASE SETUP ---
-conn = sqlite3.connect("users.db", check_same_thread=False)
+DB_PATH = "users.db"
+conn = sqlite3.connect(DB_PATH, check_same_thread=False)
 cursor = conn.cursor()
 
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS users (
-    user_id INTEGER PRIMARY KEY,
-    first_name TEXT DEFAULT 'User',
-    balance REAL DEFAULT 0.0,
-    referred_by INTEGER,
-    is_verified INTEGER DEFAULT 0,
-    is_vip INTEGER DEFAULT 0,
-    last_checkin INTEGER DEFAULT 0,
-    last_shortlink INTEGER DEFAULT 0,
-    joined_at INTEGER DEFAULT 0,
-    last_active INTEGER DEFAULT 0,
-    earn_refer REAL DEFAULT 0.0,
-    earn_daily REAL DEFAULT 0.0,
-    earn_app REAL DEFAULT 0.0,
-    earn_review REAL DEFAULT 0.0,
-    earn_promo REAL DEFAULT 0.0,
-    earn_sell REAL DEFAULT 0.0,
-    earn_shortlink REAL DEFAULT 0.0,
-    total_withdrawn REAL DEFAULT 0.0
-)
-""")
+def init_db():
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS users (
+        user_id INTEGER PRIMARY KEY,
+        first_name TEXT DEFAULT 'User',
+        balance REAL DEFAULT 0.0,
+        referred_by INTEGER,
+        is_verified INTEGER DEFAULT 0,
+        is_vip INTEGER DEFAULT 0,
+        last_checkin INTEGER DEFAULT 0,
+        last_shortlink INTEGER DEFAULT 0,
+        joined_at INTEGER DEFAULT 0,
+        last_active INTEGER DEFAULT 0,
+        earn_refer REAL DEFAULT 0.0,
+        earn_daily REAL DEFAULT 0.0,
+        earn_app REAL DEFAULT 0.0,
+        earn_review REAL DEFAULT 0.0,
+        earn_promo REAL DEFAULT 0.0,
+        earn_sell REAL DEFAULT 0.0,
+        earn_shortlink REAL DEFAULT 0.0,
+        total_withdrawn REAL DEFAULT 0.0
+    )
+    """)
+    new_cols = [
+        ("first_name", "TEXT DEFAULT 'User'"),
+        ("is_vip", "INTEGER DEFAULT 0"),
+        ("last_checkin", "INTEGER DEFAULT 0"),
+        ("last_shortlink", "INTEGER DEFAULT 0"),
+        ("joined_at", "INTEGER DEFAULT 0"),
+        ("last_active", "INTEGER DEFAULT 0"),
+        ("earn_refer", "REAL DEFAULT 0.0"),
+        ("earn_daily", "REAL DEFAULT 0.0"),
+        ("earn_app", "REAL DEFAULT 0.0"),
+        ("earn_review", "REAL DEFAULT 0.0"),
+        ("earn_promo", "REAL DEFAULT 0.0"),
+        ("earn_sell", "REAL DEFAULT 0.0"),
+        ("earn_shortlink", "REAL DEFAULT 0.0"),
+        ("total_withdrawn", "REAL DEFAULT 0.0")
+    ]
+    for col_name, col_type in new_cols:
+        try:
+            cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}")
+        except Exception:
+            pass
 
-new_cols = [
-    ("first_name", "TEXT DEFAULT 'User'"),
-    ("is_vip", "INTEGER DEFAULT 0"),
-    ("last_checkin", "INTEGER DEFAULT 0"),
-    ("last_shortlink", "INTEGER DEFAULT 0"),
-    ("joined_at", "INTEGER DEFAULT 0"),
-    ("last_active", "INTEGER DEFAULT 0"),
-    ("earn_refer", "REAL DEFAULT 0.0"),
-    ("earn_daily", "REAL DEFAULT 0.0"),
-    ("earn_app", "REAL DEFAULT 0.0"),
-    ("earn_review", "REAL DEFAULT 0.0"),
-    ("earn_promo", "REAL DEFAULT 0.0"),
-    ("earn_sell", "REAL DEFAULT 0.0"),
-    ("earn_shortlink", "REAL DEFAULT 0.0"),
-    ("total_withdrawn", "REAL DEFAULT 0.0")
-]
-for col_name, col_type in new_cols:
-    try:
-        cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}")
-    except Exception:
-        pass
+    cursor.execute("CREATE TABLE IF NOT EXISTS tasks (user_id INTEGER PRIMARY KEY, status TEXT DEFAULT 'none')")
+    cursor.execute("CREATE TABLE IF NOT EXISTS review_tasks (user_id INTEGER PRIMARY KEY, status TEXT DEFAULT 'none')")
+    cursor.execute("CREATE TABLE IF NOT EXISTS vip_requests (user_id INTEGER PRIMARY KEY, status TEXT DEFAULT 'none')")
+    cursor.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS promo_codes (
+        code TEXT PRIMARY KEY,
+        amount REAL,
+        max_uses INTEGER,
+        used_count INTEGER DEFAULT 0
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS promo_claims (
+        user_id INTEGER,
+        code TEXT,
+        PRIMARY KEY (user_id, code)
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS sell_submissions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER,
+        acc_type TEXT,
+        rate REAL,
+        details TEXT,
+        status TEXT DEFAULT 'pending'
+    )
+    """)
+    conn.commit()
 
-cursor.execute("CREATE TABLE IF NOT EXISTS tasks (user_id INTEGER PRIMARY KEY, status TEXT DEFAULT 'none')")
-cursor.execute("CREATE TABLE IF NOT EXISTS review_tasks (user_id INTEGER PRIMARY KEY, status TEXT DEFAULT 'none')")
-cursor.execute("CREATE TABLE IF NOT EXISTS vip_requests (user_id INTEGER PRIMARY KEY, status TEXT DEFAULT 'none')")
-cursor.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS promo_codes (
-    code TEXT PRIMARY KEY,
-    amount REAL,
-    max_uses INTEGER,
-    used_count INTEGER DEFAULT 0
-)
-""")
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS promo_claims (
-    user_id INTEGER,
-    code TEXT,
-    PRIMARY KEY (user_id, code)
-)
-""")
-cursor.execute("""
-CREATE TABLE IF NOT EXISTS sell_submissions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER,
-    acc_type TEXT,
-    rate REAL,
-    details TEXT,
-    status TEXT DEFAULT 'pending'
-)
-""")
-conn.commit()
+init_db()
 
 # --- HELPER FUNCTIONS ---
 def fmt_rs(val):
@@ -141,6 +144,15 @@ def get_vip_price():
         return float(get_setting("vip_price", str(DEFAULT_VIP_PRICE)))
     except ValueError:
         return DEFAULT_VIP_PRICE
+
+def get_app_config():
+    link = get_setting("app_link", DEFAULT_APP_LINK)
+    code = get_setting("app_code", DEFAULT_APP_CODE)
+    try:
+        rew = float(get_setting("app_reward", str(DEFAULT_TASK_REWARD)))
+    except ValueError:
+        rew = DEFAULT_TASK_REWARD
+    return link, code, rew
 
 def ensure_user(user_id, first_name="User", ref_id=None):
     now = int(time.time())
@@ -180,15 +192,25 @@ def run_web():
     port = int(os.environ.get("PORT", 8080))
     app.run(host="0.0.0.0", port=port)
 
-# --- CHECK CHANNEL & GROUP MEMBERSHIP ---
+# --- CHECK CHANNEL & OPTIONAL GROUP MEMBERSHIP ---
 def is_joined_all(user_id):
-    for ch in CHANNELS:
+    # Always verify Main Channel
+    try:
+        st_ch = bot.get_chat_member(MAIN_CHANNEL["username"], user_id).status
+        if st_ch not in ['member', 'administrator', 'creator']:
+            return False
+    except Exception:
+        return False
+
+    # Verify Group only if check_group is ON (default OFF to avoid non-admin group errors)
+    if get_setting("check_group", "0") == "1":
         try:
-            status = bot.get_chat_member(ch["username"], user_id).status
-            if status not in ['member', 'administrator', 'creator']:
+            st_gr = bot.get_chat_member(MAIN_GROUP["username"], user_id).status
+            if st_gr not in ['member', 'administrator', 'creator']:
                 return False
         except Exception:
             return False
+
     return True
 
 def get_referral_stats(referrer_id):
@@ -217,53 +239,152 @@ def get_top_referrers(limit=10):
 # --- MAIN MENU ---
 def main_menu():
     sl_rew = fmt_rs(get_sl_reward())
+    _, _, app_rew = get_app_config()
     markup = ReplyKeyboardMarkup(resize_keyboard=True)
     markup.row("💰 Balance", "🔗 Refer & Earn")
     markup.row("📅 Daily Bonus", f"🔗 Shortlink Task (₹{sl_rew})")
-    markup.row(f"🎁 App Task (₹{fmt_rs(TASK_REWARD)})", f"🗺️ Map Reviews (₹{fmt_rs(REVIEW_REWARD)})")
+    markup.row(f"🎁 App Task (₹{fmt_rs(app_rew)})", f"🗺️ Map Reviews (₹{fmt_rs(REVIEW_REWARD)})")
     markup.row("💼 Sell Gmail / Cloud", "⚡ VIP Pass (Instant)")
     markup.row("🎟️ Promo Code", "🏆 Leaderboard")
     markup.row("📊 My Profile", "💸 Withdraw")
     markup.row("🆘 Support / Help")
     return markup
 
-# --- ADMIN PANEL & COMMANDS ---
+# --- BACKUP & RESTORE COMMANDS (ZERO DATA LOSS) ---
+@bot.message_handler(commands=['backup'])
+def backup_database(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    conn.commit()
+    try:
+        shutil.copyfile(DB_PATH, "backup_users.db")
+        with open("backup_users.db", "rb") as f:
+            bot.send_document(
+                ADMIN_ID,
+                f,
+                caption="💾 <b>DATABASE BACKUP FILE</b>\n\n<i>Code update karne ke baad is file par reply karke <code>/restore</code> bhej dein—saara data wapas aa jayega!</i>",
+                parse_mode="HTML"
+            )
+    except Exception as e:
+        bot.send_message(ADMIN_ID, f"❌ Backup error: {e}")
+
+@bot.message_handler(commands=['restore'])
+def restore_database(message):
+    global conn, cursor
+    if message.from_user.id != ADMIN_ID:
+        return
+    if not message.reply_to_message or not message.reply_to_message.document:
+        bot.send_message(ADMIN_ID, "❌ Pehle apni backup <code>users.db</code> file par <b>Reply</b> karein aur phir <code>/restore</code> likhein.", parse_mode="HTML")
+        return
+    try:
+        file_info = bot.get_file(message.reply_to_message.document.file_id)
+        downloaded = bot.download_file(file_info.file_path)
+        conn.close()
+        with open(DB_PATH, "wb") as f:
+            f.write(downloaded)
+        conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        cursor = conn.cursor()
+        init_db()
+        cursor.execute("SELECT COUNT(*) FROM users")
+        count = cursor.fetchone()[0]
+        bot.send_message(ADMIN_ID, f"✅ <b>Database Restored Successfully!</b>\nTotal Users Recovered: <b>{count}</b>", parse_mode="HTML", reply_markup=main_menu())
+    except Exception as e:
+        bot.send_message(ADMIN_ID, f"❌ Restore error: {e}")
+
+# --- ADMIN PANEL & DYNAMIC EDIT COMMANDS ---
 @bot.message_handler(commands=['admin'])
 def admin_help(message):
     if message.from_user.id != ADMIN_ID:
         return
     rev_status = "ON ✅" if get_setting("review_active", "0") == "1" else "OFF ❌"
     sl_status = f"ON ✅ (₹{fmt_rs(get_sl_reward())})" if get_setting("sl_active", "0") == "1" else "OFF ❌"
-    gmail_status = f"ON ✅ (₹{get_setting('gmail_rate', '10')})" if get_setting("gmail_active", "0") == "1" else "OFF ❌"
-    cloud_status = f"ON ✅ (₹{get_setting('cloud_rate', '150')})" if get_setting("cloud_active", "0") == "1" else "OFF ❌"
+    grp_status = "ON ✅" if get_setting("check_group", "0") == "1" else "OFF (Channel Only) ✅"
+    app_link, app_code, app_rew = get_app_config()
     upi_id = get_setting("admin_upi", DEFAULT_UPI)
     vip_pr = fmt_rs(get_vip_price())
 
     bot.send_message(
         ADMIN_ID,
         f"👑 <b>ADMIN CONTROL PANEL</b>\n\n"
-        f"🔗 Shortlink Task: <b>{sl_status}</b>\n"
-        f"⚡ VIP Pass: <b>₹{vip_pr}</b> | UPI: <code>{upi_id}</code>\n"
-        f"🗺️ Map Reviews: <b>{rev_status}</b>\n"
-        f"📧 Gmail: <b>{gmail_status}</b> | ☁️ Cloud: <b>{cloud_status}</b>\n\n"
-        f"🔗 <b>1. Shortlink Task Controls:</b>\n"
-        f"• ON: <code>/setlink https://gplinks.co/qONfI EARN88</code>\n"
-        f"• Change Reward: <code>/setlinkreward 0.50</code>\n"
-        f"• OFF: <code>/offlink</code>\n\n"
-        f"⚡ <b>2. VIP Pass Controls:</b>\n"
-        f"• Change Price: <code>/setvipprice 1</code>\n"
-        f"• Change UPI: <code>/setupi 9350609552@fam</code>\n\n"
-        f"💼 <b>3. Gmail & Cloud Sell Controls:</b>\n"
+        f"💾 <b>0. Data Backup / Restore:</b>\n"
+        f"• Download Backup: <code>/backup</code>\n"
+        f"• Restore (Reply to .db file): <code>/restore</code>\n\n"
+        f"👥 <b>1. Group Check ({grp_status}):</b>\n"
+        f"• <code>/checkgroup off</code> | <code>/checkgroup on</code>\n\n"
+        f"🎁 <b>2. Edit App Task (₹{fmt_rs(app_rew)} | Code: {app_code}):</b>\n"
+        f"• Change Link/Code/Rs: <code>/setapptask LINK CODE 5</code>\n"
+        f"• Change Message Text: <code>/setapptext Naya text...</code>\n"
+        f"• Reset App Claims (New App): <code>/resetapptask</code>\n\n"
+        f"🔗 <b>3. Shortlink Task ({sl_status}):</b>\n"
+        f"• <code>/setlink https://gplinks.co/qONfI EARN88</code>\n"
+        f"• <code>/setlinkreward 0.50</code> | <code>/offlink</code>\n\n"
+        f"⚡ <b>4. VIP Pass (₹{vip_pr} | {upi_id}):</b>\n"
+        f"• <code>/setvipprice 1</code> | <code>/setupi 9350609552@fam</code>\n\n"
+        f"💼 <b>5. Gmail & Cloud Sell:</b>\n"
         f"• <code>/setgmail 10</code> | <code>/offgmail</code>\n"
         f"• <code>/setcloud 150</code> | <code>/offcloud</code>\n\n"
-        f"📊 <b>4. Insights:</b> <code>/insights</code>\n"
-        f"🎟️ <b>5. Lifafa Code:</b> <code>/addcode REAL7 2 7</code> | <code>/delcode REAL7</code>\n"
-        f"🏆 <b>6. Pay Top 10:</b> <code>/paytop10</code>\n"
-        f"📢 <b>7. Broadcast:</b> <code>/broadcast Message</code>\n"
-        f"💬 <b>8. User Msg:</b> <code>/msg USER_ID Message</code>\n"
-        f"🗺️ <b>9. Map Reviews:</b> <code>/setreview LINK</code> | <code>/offreview</code>",
+        f"🗺️ <b>6. Map Reviews ({rev_status}):</b> <code>/setreview LINK</code> | <code>/offreview</code>\n"
+        f"🎟️ <b>7. Lifafa:</b> <code>/addcode REAL7 2 7</code> | <code>/delcode REAL7</code>\n"
+        f"📊 <b>8. Insights & Broadcast:</b> <code>/insights</code> | <code>/paytop10</code> | <code>/broadcast MSG</code> | <code>/msg ID MSG</code>",
         parse_mode="HTML"
     )
+
+@bot.message_handler(commands=['checkgroup'])
+def toggle_group_check(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    arg = message.text.replace("/checkgroup", "", 1).strip().lower()
+    if arg == "on":
+        set_setting("check_group", "1")
+        bot.send_message(ADMIN_ID, "✅ <b>Group Join Verification ON!</b> (Make sure bot is Admin in @Realearner80)", parse_mode="HTML")
+    elif arg == "off":
+        set_setting("check_group", "0")
+        bot.send_message(ADMIN_ID, "✅ <b>Group Join Verification OFF!</b> Ab bot sirf @Realearner8 channel check karega—users ko koi error nahi aayega.", parse_mode="HTML")
+    else:
+        bot.send_message(ADMIN_ID, "❌ Use: <code>/checkgroup off</code> ya <code>/checkgroup on</code>", parse_mode="HTML")
+
+@bot.message_handler(commands=['setapptask'])
+def set_app_task_cmd(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    parts = message.text.split()
+    if len(parts) != 4 or not parts[1].startswith("http"):
+        bot.send_message(ADMIN_ID, "❌ Format:\n<code>/setapptask APP_LINK REF_CODE REWARD</code>\nExample: <code>/setapptask https://play.google.com/... PRJDA1YS 5</code>", parse_mode="HTML")
+        return
+    link = parts[1].strip()
+    code = parts[2].strip()
+    try:
+        rew = float(parts[3])
+    except ValueError:
+        bot.send_message(ADMIN_ID, "❌ Reward number mein likhein.")
+        return
+    set_setting("app_link", link)
+    set_setting("app_code", code)
+    set_setting("app_reward", fmt_rs(rew))
+    bot.send_message(ADMIN_ID, f"✅ <b>App Task Updated!</b>\n🔗 Link: {link}\n🔑 Code: <code>{code}</code>\n💰 Reward: ₹{fmt_rs(rew)}", parse_mode="HTML", disable_web_page_preview=True, reply_markup=main_menu())
+
+@bot.message_handler(commands=['setapptext'])
+def set_app_text_cmd(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    txt = message.text.replace("/setapptext", "", 1).strip()
+    if not txt:
+        bot.send_message(ADMIN_ID, "❌ Command ke aage apna naya message likhein (ya default karne ke liye <code>/setapptext default</code> likhein).", parse_mode="HTML")
+        return
+    if txt.lower() == "default":
+        set_setting("app_custom_text", "")
+        bot.send_message(ADMIN_ID, "✅ App Task ka text default kar diya gaya hai.")
+    else:
+        set_setting("app_custom_text", txt)
+        bot.send_message(ADMIN_ID, "✅ <b>App Task Custom Text Saved!</b> Ab users ko yahi message dikhega.", parse_mode="HTML")
+
+@bot.message_handler(commands=['resetapptask'])
+def reset_app_task_cmd(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    cursor.execute("DELETE FROM tasks")
+    conn.commit()
+    bot.send_message(ADMIN_ID, "✅ Sabhi users ke liye App Task reset ho gaya hai—ab sab naya app task complete kar sakte hain.")
 
 @bot.message_handler(commands=['setlink'])
 def set_shortlink_task(message):
@@ -271,26 +392,12 @@ def set_shortlink_task(message):
         return
     parts = message.text.split(maxsplit=2)
     if len(parts) != 3 or not parts[1].startswith("http"):
-        bot.send_message(
-            ADMIN_ID,
-            "❌ Sahi format use karein:\n<code>/setlink https://gplinks.co/qONfI EARN88</code>",
-            parse_mode="HTML"
-        )
+        bot.send_message(ADMIN_ID, "❌ Format: <code>/setlink https://gplinks.co/qONfI EARN88</code>", parse_mode="HTML")
         return
-    link = parts[1].strip()
-    secret_code = parts[2].strip().upper()
     set_setting("sl_active", "1")
-    set_setting("sl_link", link)
-    set_setting("sl_code", secret_code)
-    bot.send_message(
-        ADMIN_ID,
-        f"✅ <b>Shortlink Task ON ho gaya hai!</b>\n\n"
-        f"🔗 Link: {link}\n"
-        f"🔑 Secret Code: <code>{secret_code}</code>\n"
-        f"💰 User Reward: ₹{fmt_rs(get_sl_reward())}",
-        parse_mode="HTML",
-        disable_web_page_preview=True
-    )
+    set_setting("sl_link", parts[1].strip())
+    set_setting("sl_code", parts[2].strip().upper())
+    bot.send_message(ADMIN_ID, f"✅ <b>Shortlink Task ON!</b>\nLink: {parts[1].strip()}\nCode: <code>{parts[2].strip().upper()}</code>", parse_mode="HTML", disable_web_page_preview=True)
 
 @bot.message_handler(commands=['setlinkreward'])
 def set_shortlink_reward(message):
@@ -298,22 +405,20 @@ def set_shortlink_reward(message):
         return
     parts = message.text.split()
     if len(parts) != 2:
-        bot.send_message(ADMIN_ID, "❌ Example: <code>/setlinkreward 0.50</code>", parse_mode="HTML")
         return
     try:
         rew = float(parts[1])
     except ValueError:
-        bot.send_message(ADMIN_ID, "❌ Number mein likhein. Example: <code>/setlinkreward 0.50</code>", parse_mode="HTML")
         return
     set_setting("sl_reward", fmt_rs(rew))
-    bot.send_message(ADMIN_ID, f"✅ <b>Shortlink Reward Updated!</b> Ab users ko <b>₹{fmt_rs(rew)}</b> milenge.", parse_mode="HTML", reply_markup=main_menu())
+    bot.send_message(ADMIN_ID, f"✅ Shortlink Reward: <b>₹{fmt_rs(rew)}</b>", parse_mode="HTML", reply_markup=main_menu())
 
 @bot.message_handler(commands=['offlink'])
 def off_shortlink_task(message):
     if message.from_user.id != ADMIN_ID:
         return
     set_setting("sl_active", "0")
-    bot.send_message(ADMIN_ID, "🛑 <b>Shortlink Task OFF kar diya gaya hai.</b>", parse_mode="HTML")
+    bot.send_message(ADMIN_ID, "🛑 Shortlink Task OFF.")
 
 @bot.message_handler(commands=['setvipprice'])
 def set_vip_price_cmd(message):
@@ -321,14 +426,13 @@ def set_vip_price_cmd(message):
         return
     parts = message.text.split()
     if len(parts) != 2:
-        bot.send_message(ADMIN_ID, "❌ Example: <code>/setvipprice 1</code>", parse_mode="HTML")
         return
     try:
         pr = float(parts[1])
     except ValueError:
         return
     set_setting("vip_price", fmt_rs(pr))
-    bot.send_message(ADMIN_ID, f"✅ <b>VIP Pass Price Updated!</b> New Price: <b>₹{fmt_rs(pr)}</b>", parse_mode="HTML")
+    bot.send_message(ADMIN_ID, f"✅ VIP Pass Price: <b>₹{fmt_rs(pr)}</b>", parse_mode="HTML")
 
 @bot.message_handler(commands=['setupi'])
 def set_admin_upi(message):
@@ -336,10 +440,9 @@ def set_admin_upi(message):
         return
     upi = message.text.replace("/setupi", "", 1).strip()
     if "@" not in upi:
-        bot.send_message(ADMIN_ID, "❌ Sahi UPI ID daalein. Example: <code>/setupi 9350609552@fam</code>", parse_mode="HTML")
         return
     set_setting("admin_upi", upi)
-    bot.send_message(ADMIN_ID, f"✅ <b>VIP Pass UPI ID Updated!</b>\nNew UPI: <code>{upi}</code>", parse_mode="HTML")
+    bot.send_message(ADMIN_ID, f"✅ VIP UPI Updated: <code>{upi}</code>", parse_mode="HTML")
 
 @bot.message_handler(commands=['setgmail'])
 def set_gmail_buying(message):
@@ -347,7 +450,6 @@ def set_gmail_buying(message):
         return
     parts = message.text.split()
     if len(parts) != 2:
-        bot.send_message(ADMIN_ID, "❌ Example: <code>/setgmail 10</code>", parse_mode="HTML")
         return
     try:
         rate = float(parts[1])
@@ -355,14 +457,14 @@ def set_gmail_buying(message):
         return
     set_setting("gmail_active", "1")
     set_setting("gmail_rate", fmt_rs(rate))
-    bot.send_message(ADMIN_ID, f"✅ <b>Gmail Buying ON!</b> Rate: ₹{fmt_rs(rate)}", parse_mode="HTML")
+    bot.send_message(ADMIN_ID, f"✅ Gmail Buying ON (₹{fmt_rs(rate)})")
 
 @bot.message_handler(commands=['offgmail'])
 def off_gmail_buying(message):
     if message.from_user.id != ADMIN_ID:
         return
     set_setting("gmail_active", "0")
-    bot.send_message(ADMIN_ID, "🛑 <b>Gmail Buying OFF.</b>", parse_mode="HTML")
+    bot.send_message(ADMIN_ID, "🛑 Gmail Buying OFF.")
 
 @bot.message_handler(commands=['setcloud'])
 def set_cloud_buying(message):
@@ -370,7 +472,6 @@ def set_cloud_buying(message):
         return
     parts = message.text.split()
     if len(parts) != 2:
-        bot.send_message(ADMIN_ID, "❌ Example: <code>/setcloud 150</code>", parse_mode="HTML")
         return
     try:
         rate = float(parts[1])
@@ -378,45 +479,37 @@ def set_cloud_buying(message):
         return
     set_setting("cloud_active", "1")
     set_setting("cloud_rate", fmt_rs(rate))
-    bot.send_message(ADMIN_ID, f"✅ <b>Google Cloud Buying ON!</b> Rate: ₹{fmt_rs(rate)}", parse_mode="HTML")
+    bot.send_message(ADMIN_ID, f"✅ Cloud Buying ON (₹{fmt_rs(rate)})")
 
 @bot.message_handler(commands=['offcloud'])
 def off_cloud_buying(message):
     if message.from_user.id != ADMIN_ID:
         return
     set_setting("cloud_active", "0")
-    bot.send_message(ADMIN_ID, "🛑 <b>Google Cloud Buying OFF.</b>", parse_mode="HTML")
+    bot.send_message(ADMIN_ID, "🛑 Cloud Buying OFF.")
 
 @bot.message_handler(commands=['insights'])
 def bot_insights(message):
     if message.from_user.id != ADMIN_ID:
         return
     now = int(time.time())
-    day_ago = now - 86400
-    month_ago = now - (30 * 86400)
-
     cursor.execute("SELECT COUNT(*) FROM users")
     total_users = cursor.fetchone()[0]
     cursor.execute("SELECT COUNT(*) FROM users WHERE is_vip = 1")
     vip_users = cursor.fetchone()[0]
-    cursor.execute("SELECT COUNT(*) FROM users WHERE last_active >= ? OR joined_at >= ?", (month_ago, month_ago))
+    cursor.execute("SELECT COUNT(*) FROM users WHERE last_active >= ? OR joined_at >= ?", (now - 30*86400, now - 30*86400))
     monthly_users = cursor.fetchone()[0]
-    cursor.execute("SELECT COUNT(*) FROM users WHERE joined_at >= ?", (day_ago,))
+    cursor.execute("SELECT COUNT(*) FROM users WHERE joined_at >= ?", (now - 86400,))
     today_joined = cursor.fetchone()[0]
     cursor.execute("SELECT SUM(balance), SUM(total_withdrawn) FROM users")
     sums = cursor.fetchone()
-    total_wallet = sums[0] or 0.0
-    total_paid = sums[1] or 0.0
-
     bot.send_message(
         ADMIN_ID,
-        f"📈 <b>BOT INSIGHTS & ANALYTICS</b>\n\n"
-        f"👥 <b>Total Registered Users:</b> {total_users}\n"
-        f"⚡ <b>VIP Pass Members:</b> {vip_users}\n"
-        f"🗓️ <b>Monthly Active Users (30 Days):</b> {monthly_users}\n"
-        f"🆕 <b>New Users Today (24h):</b> {today_joined}\n\n"
-        f"💰 <b>Users Wallet Balance:</b> ₹{fmt_rs(total_wallet)}\n"
-        f"💸 <b>Total Withdrawn / Paid:</b> ₹{fmt_rs(total_paid)}",
+        f"📈 <b>BOT INSIGHTS</b>\n\n"
+        f"👥 Total Users: <b>{total_users}</b> | ⚡ VIP: <b>{vip_users}</b>\n"
+        f"🗓️ Monthly Active: <b>{monthly_users}</b> | 🆕 Today: <b>{today_joined}</b>\n"
+        f"💰 Total Wallet Balance: <b>₹{fmt_rs(sums[0] or 0)}</b>\n"
+        f"💸 Total Withdrawn: <b>₹{fmt_rs(sums[1] or 0)}</b>",
         parse_mode="HTML"
     )
 
@@ -426,7 +519,6 @@ def add_promo_code(message):
         return
     parts = message.text.split()
     if len(parts) != 4:
-        bot.send_message(ADMIN_ID, "❌ Example: <code>/addcode REAL7 2 7</code>", parse_mode="HTML")
         return
     code = parts[1].upper().strip()
     try:
@@ -437,7 +529,7 @@ def add_promo_code(message):
     cursor.execute("INSERT OR REPLACE INTO promo_codes (code, amount, max_uses, used_count) VALUES (?, ?, ?, 0)", (code, amount, limit))
     cursor.execute("DELETE FROM promo_claims WHERE code = ?", (code,))
     conn.commit()
-    bot.send_message(ADMIN_ID, f"✅ <b>Lifafa Created:</b> <code>{code}</code> (₹{fmt_rs(amount)} for {limit} users)", parse_mode="HTML")
+    bot.send_message(ADMIN_ID, f"✅ Lifafa Created: <code>{code}</code> (₹{fmt_rs(amount)} for {limit} users)", parse_mode="HTML")
 
 @bot.message_handler(commands=['delcode'])
 def delete_promo_code(message):
@@ -457,7 +549,7 @@ def pay_top_10(message):
         return
     top_users = get_top_referrers(10)
     if not top_users:
-        bot.send_message(ADMIN_ID, "❌ Abhi leaderboard mein koi referrer nahi hai.")
+        bot.send_message(ADMIN_ID, "❌ No referrers yet.")
         return
     report = ["🏆 <b>TOP 10 PRIZES DISTRIBUTED!</b>\n"]
     for idx, (uid, fname, rcount) in enumerate(top_users):
@@ -465,7 +557,7 @@ def pay_top_10(message):
         cursor.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (prize, uid))
         report.append(f"#{idx+1} {html.escape(fname)} ({rcount} refs) → <b>+₹{prize}</b>")
         try:
-            bot.send_message(uid, f"🏆 <b>CONGRATULATIONS!</b>\nLeaderboard Rank #{idx+1} jeetne par aapko <b>₹{prize}</b> mile hain!", parse_mode="HTML")
+            bot.send_message(uid, f"🏆 <b>CONGRATULATIONS!</b> Leaderboard Rank #{idx+1} jeetne par aapko <b>₹{prize}</b> mile hain!", parse_mode="HTML")
         except Exception:
             pass
     conn.commit()
@@ -487,7 +579,7 @@ def broadcast_msg(message):
             sent += 1
         except Exception:
             failed += 1
-    bot.send_message(ADMIN_ID, f"✅ Broadcast Complete! Delivered: {sent} | Failed: {failed}")
+    bot.send_message(ADMIN_ID, f"✅ Broadcast Done! Sent: {sent} | Failed: {failed}")
 
 @bot.message_handler(commands=['msg'])
 def direct_user_msg(message):
@@ -521,7 +613,7 @@ def off_review_task(message):
     if message.from_user.id != ADMIN_ID:
         return
     set_setting("review_active", "0")
-    bot.send_message(ADMIN_ID, "🛑 <b>Map Reviews OFF.</b>", parse_mode="HTML")
+    bot.send_message(ADMIN_ID, "🛑 Map Reviews OFF.")
 
 # --- /START COMMAND ---
 @bot.message_handler(commands=['start'])
@@ -534,12 +626,12 @@ def start(message):
 
     if not is_joined_all(user_id):
         markup = InlineKeyboardMarkup()
-        for ch in CHANNELS:
-            markup.add(InlineKeyboardButton(ch["label"], url=ch["link"]))
+        markup.add(InlineKeyboardButton(MAIN_CHANNEL["label"], url=MAIN_CHANNEL["link"]))
+        markup.add(InlineKeyboardButton(MAIN_GROUP["label"], url=MAIN_GROUP["link"]))
         markup.add(InlineKeyboardButton("✅ Joined Both / Check", callback_data="check_join"))
         bot.send_message(
             user_id,
-            f"👋 <b>Welcome {html.escape(fname)}!</b>\n\nBot use karne aur paise kamane ke liye pehle hamare <b>Channel aur Group dono</b> ko join karein:\n\n1️⃣ https://t.me/Realearner8\n2️⃣ https://t.me/Realearner80",
+            f"👋 <b>Welcome {html.escape(fname)}!</b>\n\nBot use karne aur paise kamane ke liye pehle hamare <b>Channel aur Group dono</b> ko join karein:\n\n1️⃣ {MAIN_CHANNEL['link']}\n2️⃣ {MAIN_GROUP['link']}",
             reply_markup=markup,
             parse_mode="HTML",
             disable_web_page_preview=True
@@ -574,7 +666,7 @@ def check_join_callback(call):
         verify_and_reward(user_id)
         bot.send_message(user_id, "✅ Verification Successful! Ab aap earning shuru kar sakte hain.", reply_markup=main_menu())
     else:
-        bot.answer_callback_query(call.id, "❌ Aapne abhi tak Channel aur Group dono join nahi kiye hain!", show_alert=True)
+        bot.answer_callback_query(call.id, "❌ Pehle Channel (@Realearner8) join karein!", show_alert=True)
 
 # --- SUPPORT / HELP HANDLER ---
 @bot.message_handler(func=lambda m: m.text == "🆘 Support / Help")
@@ -586,20 +678,17 @@ def support_help_menu(message):
 
     markup = InlineKeyboardMarkup()
     markup.add(InlineKeyboardButton("💬 Message Admin / Support", callback_data="contact_admin"))
-    markup.add(InlineKeyboardButton("📢 Official Channel", url="https://t.me/Realearner8"))
-    markup.add(InlineKeyboardButton("👥 Official Group", url="https://t.me/Realearner80"))
+    markup.add(InlineKeyboardButton("📢 Official Channel", url=MAIN_CHANNEL["link"]))
+    markup.add(InlineKeyboardButton("👥 Official Group", url=MAIN_GROUP["link"]))
 
     bot.send_message(
         user_id,
         "🆘 <b>HELP & SUPPORT CENTER</b>\n\n"
-        "❓ <b>Aksar Puche Jane Wale Sawal (FAQ):</b>\n\n"
-        "1️⃣ <b>Refer Bonus kab milta hai?</b>\n"
-        "• Jab aapka friend aapke link se bot start karke Channel aur Group dono join karta hai, tab ₹3 add hote hain.\n\n"
-        "2️⃣ <b>Shortlink Task kaise karein?</b>\n"
-        "• Link open karke <i>'Continue with ads →'</i> dabayein, 15 second timer wait karke <i>CONTINUE</i> dabate jayein aur aakhiri page ka Secret Code bot mein daalein.\n\n"
-        "3️⃣ <b>Withdraw mein kitna time lagta hai?</b>\n"
-        "• Standard users ko <b>3 se 4 din</b> mein payment milti hai, aur <b>VIP Pass</b> members ko <b>10 minute</b> mein Instant milti hai.\n\n"
-        "👇 <i>Koi bhi dikkat ya sawal ho toh niche button dabakar seedha Admin ko message bhejein:</i>",
+        "❓ <b>Aksar Puche Jane Wale Sawal (FAQ):</b>\n"
+        "• <b>Refer Bonus:</b> Jab friend aapke link se bot start karke Channel join karega tab ₹3 milenge.\n"
+        "• <b>Shortlink Task:</b> Link open karke <i>'Continue with ads →'</i> dabayein, 15s wait karke <i>CONTINUE</i> dabate jayein aur aakhiri page ka code bot mein daalein.\n"
+        "• <b>Withdraw Time:</b> Standard 3–4 din | VIP Pass 10 minute Instant.\n\n"
+        "👇 <i>Koi bhi problem ho toh niche button dabakar seedha Admin ko message bhejein:</i>",
         reply_markup=markup,
         parse_mode="HTML"
     )
@@ -607,20 +696,15 @@ def support_help_menu(message):
 @bot.callback_query_handler(func=lambda call: call.data == "contact_admin")
 def ask_support_msg(call):
     user_id = call.from_user.id
-    msg = bot.send_message(
-        user_id,
-        "✍️ Apna <b>Sawal, Problem ya Screenshot</b> niche likh kar bhejein (seedha Admin ko pahunch jayega):",
-        parse_mode="HTML"
-    )
+    msg = bot.send_message(user_id, "✍️ Apna <b>Sawal, Problem ya Screenshot</b> niche bhejein:", parse_mode="HTML")
     bot.register_next_step_handler(msg, forward_to_admin)
 
 def forward_to_admin(message):
     user_id = message.from_user.id
     text = (message.text or message.caption or "").strip()
-
     blocked = ["💰 Balance", "🔗 Refer & Earn", "📅 Daily Bonus", "🏆 Leaderboard", "💼 Sell Gmail / Cloud", "⚡ VIP Pass (Instant)", "🎟️ Promo Code", "📊 My Profile", "💸 Withdraw", "🆘 Support / Help", "/start"]
     if text in blocked:
-        bot.send_message(user_id, "❌ Support message cancel kar diya gaya.", reply_markup=main_menu())
+        bot.send_message(user_id, "❌ Support message cancel.", reply_markup=main_menu())
         return
 
     username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
@@ -628,54 +712,34 @@ def forward_to_admin(message):
     markup.add(InlineKeyboardButton("↩️ Reply to User", callback_data=f"sup_reply_{user_id}"))
 
     if message.photo:
-        bot.send_photo(
-            ADMIN_ID,
-            message.photo[-1].file_id,
-            caption=(
-                f"🆘 <b>NEW SUPPORT MESSAGE (PHOTO)</b>\n\n"
-                f"👤 <b>User:</b> {html.escape(message.from_user.first_name)} ({username})\n"
-                f"🆔 <b>User ID:</b> <code>{user_id}</code>\n"
-                f"📝 <b>Message:</b> {html.escape(text) if text else 'No caption'}"
-            ),
-            reply_markup=markup,
-            parse_mode="HTML"
-        )
+        bot.send_photo(ADMIN_ID, message.photo[-1].file_id, caption=f"🆘 <b>SUPPORT (PHOTO)</b>\n👤 {html.escape(message.from_user.first_name)} ({username}) | <code>{user_id}</code>\n📝 {html.escape(text)}", reply_markup=markup, parse_mode="HTML")
     elif text:
-        bot.send_message(
-            ADMIN_ID,
-            f"🆘 <b>NEW SUPPORT MESSAGE</b>\n\n"
-            f"👤 <b>User:</b> {html.escape(message.from_user.first_name)} ({username})\n"
-            f"🆔 <b>User ID:</b> <code>{user_id}</code>\n\n"
-            f"💬 <b>Message:</b>\n{html.escape(text)}",
-            reply_markup=markup,
-            parse_mode="HTML"
-        )
+        bot.send_message(ADMIN_ID, f"🆘 <b>SUPPORT MESSAGE</b>\n👤 {html.escape(message.from_user.first_name)} ({username}) | <code>{user_id}</code>\n\n💬 {html.escape(text)}", reply_markup=markup, parse_mode="HTML")
     else:
-        bot.send_message(user_id, "❌ Kripya text message ya photo bhejein.", reply_markup=main_menu())
+        bot.send_message(user_id, "❌ Sirf text ya photo bhejein.", reply_markup=main_menu())
         return
 
-    bot.send_message(user_id, "✅ <b>Aapka message Admin ko bhej diya gaya hai!</b> Jald hi aapko yahin bot mein reply milega.", parse_mode="HTML", reply_markup=main_menu())
+    bot.send_message(user_id, "✅ Message Admin ko bhej diya gaya hai! Jald hi reply milega.", reply_markup=main_menu())
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("sup_reply_"))
 def admin_support_reply_prompt(call):
     if call.from_user.id != ADMIN_ID:
         return
     target_user = int(call.data.split("_")[2])
-    msg = bot.send_message(ADMIN_ID, f"✍️ User <code>{target_user}</code> ko bhejne ke liye apna reply likhein:", parse_mode="HTML")
+    msg = bot.send_message(ADMIN_ID, f"✍️ User <code>{target_user}</code> ko reply likhein:", parse_mode="HTML")
     bot.register_next_step_handler(msg, send_admin_support_reply, target_user)
 
 def send_admin_support_reply(message, target_user):
     reply_txt = (message.text or "").strip()
     if not reply_txt:
-        bot.send_message(ADMIN_ID, "❌ Reply cancel (sirf text bhejein).")
         return
     try:
         bot.send_message(target_user, f"📩 <b>Support Reply from Admin:</b>\n\n{html.escape(reply_txt)}", parse_mode="HTML")
-        bot.send_message(ADMIN_ID, f"✅ Reply user <code>{target_user}</code> ko bhej diya gaya hai!", parse_mode="HTML")
+        bot.send_message(ADMIN_ID, f"✅ Reply sent to <code>{target_user}</code>", parse_mode="HTML")
     except Exception as e:
-        bot.send_message(ADMIN_ID, f"❌ Reply nahi ja saka: {e}")
+        bot.send_message(ADMIN_ID, f"❌ Error: {e}")
 
-# --- 1. SHORTLINK TASK (CLEAR STEPS + DIRECT CLICK EARNING) ---
+# --- SHORTLINK TASK ---
 @bot.message_handler(func=lambda m: m.text and "Shortlink Task" in m.text)
 def shortlink_task_handler(message):
     user_id = message.from_user.id
@@ -684,24 +748,15 @@ def shortlink_task_handler(message):
         return start(message)
 
     if get_setting("sl_active", "0") != "1" or not get_setting("sl_link", ""):
-        bot.send_message(user_id, "⏳ <b>Abhi Shortlink Task available nahi hai!</b> Baad mein dubara check karein.", parse_mode="HTML")
+        bot.send_message(user_id, "⏳ <b>Abhi Shortlink Task available nahi hai!</b> Baad mein check karein.", parse_mode="HTML")
         return
 
     now = int(time.time())
     cursor.execute("SELECT last_shortlink FROM users WHERE user_id = ?", (user_id,))
     last_sl = cursor.fetchone()[0] or 0
-    cooldown = 86400
-
-    if now - last_sl < cooldown:
-        rem = cooldown - (now - last_sl)
-        hrs = rem // 3600
-        mins = (rem % 3600) // 60
-        bot.send_message(
-            user_id,
-            f"⏳ <b>Aaj ka Shortlink Task complete ho chuka hai!</b>\n\n"
-            f"🕒 Agla link kholne mein <b>{hrs} ghante {mins} minute</b> bache hain.",
-            parse_mode="HTML"
-        )
+    if now - last_sl < 86400:
+        rem = 86400 - (now - last_sl)
+        bot.send_message(user_id, f"⏳ Aaj ka Shortlink Task complete ho chuka hai! Agla link <b>{rem//3600}h {(rem%3600)//60}m</b> baad khulega.", parse_mode="HTML")
         return
 
     sl_link = get_setting("sl_link")
@@ -713,55 +768,38 @@ def shortlink_task_handler(message):
     bot.send_message(
         user_id,
         f"🔗 <b>Daily Shortlink Task — Earn ₹{sl_rew}!</b>\n\n"
-        f"📌 <b>Link Open Karne ke Aasaan Steps:</b>\n"
-        f"1️⃣ Niche <b>🔗 Open Shortlink & Get Code</b> button dabayein.\n"
-        f"2️⃣ Pehle page par <b>'Continue with ads →'</b> par click karein (₹5 pay nahi karna hai).\n"
-        f"3️⃣ Agle page par <b>15 second wait</b> karein aur timer khatam hone par <b>CONTINUE / DOWNLOAD</b> button dabayein (2–3 baar aisa karein).\n"
-        f"4️⃣ Aakhiri page (Pastelink) par aapko <b>Secret Code</b> likha dikhega.\n"
-        f"5️⃣ Bot mein wapas aakar <b>🔑 Enter Secret Code</b> dabayein aur code bhej kar turant <b>₹{sl_rew}</b> claim karein!",
+        f"📌 <b>Steps:</b>\n"
+        f"1️⃣ Niche <b>🔗 Open Shortlink & Get Code</b> dabayein.\n"
+        f"2️⃣ Pehle page par <b>'Continue with ads →'</b> par click karein.\n"
+        f"3️⃣ Agle page par <b>15 second wait</b> karein aur sabse niche <b>CONTINUE / GET LINK</b> dabayein (fake download banners par click na karein).\n"
+        f"4️⃣ Aakhiri page par mila <b>Secret Code</b> yahan <b>🔑 Enter Secret Code</b> dabakar bhejein!",
         reply_markup=markup,
         parse_mode="HTML"
     )
 
 @bot.callback_query_handler(func=lambda call: call.data == "enter_sl_code")
 def ask_shortlink_code(call):
-    user_id = call.from_user.id
-    msg = bot.send_message(user_id, "🔑 Shortlink ke aakhiri page par mila <b>Secret Code</b> likh kar bhejein:", parse_mode="HTML")
+    msg = bot.send_message(call.from_user.id, "🔑 Shortlink ke aakhiri page par mila <b>Secret Code</b> likh kar bhejein:", parse_mode="HTML")
     bot.register_next_step_handler(msg, verify_shortlink_code)
 
 def verify_shortlink_code(message):
     user_id = message.from_user.id
     entered = (message.text or "").strip().upper()
     correct_code = get_setting("sl_code", "").strip().upper()
-
     if not correct_code or entered != correct_code:
-        bot.send_message(user_id, "❌ <b>Galat Secret Code!</b> Link ko poora open karke sahi code daalein.", parse_mode="HTML", reply_markup=main_menu())
+        bot.send_message(user_id, "❌ <b>Galat Secret Code!</b> Link poora open karke sahi code daalein.", parse_mode="HTML", reply_markup=main_menu())
         return
-
     now = int(time.time())
     cursor.execute("SELECT last_shortlink FROM users WHERE user_id = ?", (user_id,))
-    last_sl = cursor.fetchone()[0] or 0
-    if now - last_sl < 86400:
+    if now - (cursor.fetchone()[0] or 0) < 86400:
         bot.send_message(user_id, "⚠️ Aap aaj ka reward pehle hi claim kar chuke hain!", reply_markup=main_menu())
         return
-
     rew = get_sl_reward()
-    cursor.execute(
-        "UPDATE users SET balance = balance + ?, earn_shortlink = earn_shortlink + ?, last_shortlink = ? WHERE user_id = ?",
-        (rew, rew, now, user_id)
-    )
+    cursor.execute("UPDATE users SET balance = balance + ?, earn_shortlink = earn_shortlink + ?, last_shortlink = ? WHERE user_id = ?", (rew, rew, now, user_id))
     conn.commit()
-    new_bal = get_balance(user_id)
-    bot.send_message(
-        user_id,
-        f"🎉 <b>Shortlink Task Verified!</b>\n\n"
-        f"💰 Reward Added: <b>+₹{fmt_rs(rew)}</b>\n"
-        f"💳 <b>New Balance:</b> ₹{fmt_rs(new_bal)}",
-        parse_mode="HTML",
-        reply_markup=main_menu()
-    )
+    bot.send_message(user_id, f"🎉 <b>Shortlink Verified!</b> +₹{fmt_rs(rew)} added!", parse_mode="HTML", reply_markup=main_menu())
 
-# --- 2. VIP PASS (DIRECT ₹1 UPI PAYMENT TO ADMIN) ---
+# --- VIP PASS ---
 @bot.message_handler(func=lambda m: m.text == "⚡ VIP Pass (Instant)")
 def vip_pass_menu(message):
     user_id = message.from_user.id
@@ -770,19 +808,13 @@ def vip_pass_menu(message):
         return start(message)
 
     if is_user_vip(user_id):
-        bot.send_message(
-            user_id,
-            "👑 <b>Aap Pehle Hi VIP Member Hain!</b>\n\n"
-            "✅ Aapka Daily Check-in Bonus: <b>₹1.00 / day</b>\n"
-            "✅ Aapke sabhi Withdrawals: <b>10 Minute Instant Priority</b>",
-            parse_mode="HTML"
-        )
+        bot.send_message(user_id, "👑 <b>Aap Pehle Hi VIP Member Hain!</b>\n✅ Daily Bonus: ₹1.00 | ✅ Withdraw: 10 Mins Instant", parse_mode="HTML")
         return
 
     cursor.execute("SELECT status FROM vip_requests WHERE user_id = ?", (user_id,))
     row = cursor.fetchone()
     if row and row[0] == "pending":
-        bot.send_message(user_id, "⏳ Aapka VIP payment screenshot pehle hi submit ho chuka hai aur Admin verification ke liye pending hai!", parse_mode="HTML")
+        bot.send_message(user_id, "⏳ Aapka VIP payment screenshot verification ke liye pending hai!")
         return
 
     upi_id = get_setting("admin_upi", DEFAULT_UPI)
@@ -793,96 +825,54 @@ def vip_pass_menu(message):
     bot.send_message(
         user_id,
         f"⚡ <b>VIP PASS UPGRADE — Sirf ₹{vip_pr} (Lifetime)</b>\n\n"
-        f"🌟 <b>VIP Member ke Fayde:</b>\n"
-        f"1️⃣ <b>Instant Withdraw (10 Mins):</b> Normal users ko 3-4 din lagte hain, VIP ko 10 minute mein payment milti hai!\n"
-        f"2️⃣ <b>Double Daily Bonus:</b> Roz ₹0.50 ki jagah <b>₹{fmt_rs(VIP_DAILY_BONUS)}</b> Daily Bonus milega!\n\n"
-        f"💳 <b>Kaise Buy Karein:</b>\n"
-        f"Niche di gayi UPI ID par sirf <b>₹{vip_pr}</b> pay karein (tap karke copy karein):\n"
-        f"👉 <code>{upi_id}</code>\n\n"
-        f"Payment karne ke baad niche <b>📸 Submit Payment Screenshot</b> button dabakar screenshot bhej dein.",
+        f"1️⃣ <b>Instant Withdraw (10 Mins)</b>\n"
+        f"2️⃣ <b>Double Daily Bonus (₹{fmt_rs(VIP_DAILY_BONUS)}/day)</b>\n\n"
+        f"💳 UPI ID par <b>₹{vip_pr}</b> pay karein:\n👉 <code>{upi_id}</code>\n\n"
+        f"Payment ke baad niche button dabakar screenshot bhejein:",
         reply_markup=markup,
         parse_mode="HTML"
     )
 
 @bot.callback_query_handler(func=lambda call: call.data == "buy_vip_ss")
 def ask_vip_screenshot(call):
-    user_id = call.from_user.id
     vip_pr = fmt_rs(get_vip_price())
-    msg = bot.send_message(user_id, f"📸 Apne <b>₹{vip_pr} UPI Payment ka Screenshot (Photo)</b> yahan bhejein:", parse_mode="HTML")
+    msg = bot.send_message(call.from_user.id, f"📸 Apne <b>₹{vip_pr} UPI Payment ka Screenshot</b> bhejein:", parse_mode="HTML")
     bot.register_next_step_handler(msg, receive_vip_screenshot)
 
 def receive_vip_screenshot(message):
     user_id = message.from_user.id
     if not message.photo:
-        bot.send_message(user_id, "❌ <b>Sirf Payment Screenshot (Photo) bhejein!</b> Dubara try karne ke liye <b>⚡ VIP Pass</b> dabayein.", parse_mode="HTML", reply_markup=main_menu())
+        bot.send_message(user_id, "❌ Sirf Photo bhejein!", reply_markup=main_menu())
         return
-
-    photo_id = message.photo[-1].file_id
     cursor.execute("INSERT OR REPLACE INTO vip_requests (user_id, status) VALUES (?, 'pending')", (user_id,))
     conn.commit()
-
-    bot.send_message(user_id, "✅ <b>Payment Screenshot Submit Ho Gaya!</b>\nAdmin payment check karte hi aapka <b>VIP Pass</b> activate kar denge.", parse_mode="HTML", reply_markup=main_menu())
-
-    username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
+    bot.send_message(user_id, "✅ Payment Screenshot Submitted! Admin verify karte hi VIP activate ho jayega.", reply_markup=main_menu())
     vip_pr = fmt_rs(get_vip_price())
     markup = InlineKeyboardMarkup()
-    markup.add(
-        InlineKeyboardButton("✅ Activate VIP", callback_data=f"v_approve_{user_id}"),
-        InlineKeyboardButton("❌ Reject", callback_data=f"v_reject_{user_id}")
-    )
-    bot.send_photo(
-        ADMIN_ID,
-        photo_id,
-        caption=(
-            f"⚡ <b>NEW VIP PASS PAYMENT (₹{vip_pr})</b>\n\n"
-            f"👤 <b>User:</b> {html.escape(message.from_user.first_name)} ({username})\n"
-            f"🆔 <b>User ID:</b> <code>{user_id}</code>\n\n"
-            f"<i>Apne UPI app mein ₹{vip_pr} check karke Approve karein:</i>"
-        ),
-        reply_markup=markup,
-        parse_mode="HTML"
-    )
+    markup.add(InlineKeyboardButton("✅ Activate VIP", callback_data=f"v_approve_{user_id}"), InlineKeyboardButton("❌ Reject", callback_data=f"v_reject_{user_id}"))
+    bot.send_photo(ADMIN_ID, message.photo[-1].file_id, caption=f"⚡ <b>VIP PASS PAYMENT (₹{vip_pr})</b> | <code>{user_id}</code>", reply_markup=markup, parse_mode="HTML")
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("v_"))
 def admin_vip_decision(call):
     if call.from_user.id != ADMIN_ID:
         return
-    parts = call.data.split("_")
-    action = parts[1]
-    target_user = int(parts[2])
-
-    cursor.execute("SELECT status FROM vip_requests WHERE user_id = ?", (target_user,))
-    row = cursor.fetchone()
-    if not row or row[0] != "pending":
-        bot.answer_callback_query(call.id, "Yeh request pehle hi process ho chuki hai!", show_alert=True)
-        return
-
+    _, action, uid_str = call.data.split("_")
+    target_user = int(uid_str)
     if action == "approve":
-        ensure_user(target_user)
         cursor.execute("UPDATE vip_requests SET status = 'approved' WHERE user_id = ?", (target_user,))
         cursor.execute("UPDATE users SET is_vip = 1 WHERE user_id = ?", (target_user,))
         conn.commit()
-        bot.edit_message_caption(call.message.caption + "\n\n✅ <b>STATUS: VIP ACTIVATED</b>", ADMIN_ID, call.message.message_id, parse_mode="HTML")
+        bot.edit_message_caption(call.message.caption + "\n✅ VIP ACTIVATED", ADMIN_ID, call.message.message_id)
         try:
-            bot.send_message(
-                target_user,
-                "👑 <b>BADHAI HO! AAPKA VIP PASS ACTIVATE HO GAYA HAI!</b>\n\n"
-                "✅ Ab aapko roz <b>₹1.00 Daily Bonus</b> milega.\n"
-                "✅ Aapke sabhi withdrawals <b>10 Minute mein Instant</b> process honge!",
-                parse_mode="HTML"
-            )
+            bot.send_message(target_user, "👑 <b>BADHAI HO! Aapka VIP Pass activate ho gaya hai!</b>", parse_mode="HTML")
         except Exception:
             pass
-    elif action == "reject":
+    else:
         cursor.execute("UPDATE vip_requests SET status = 'none' WHERE user_id = ?", (target_user,))
         conn.commit()
-        bot.edit_message_caption(call.message.caption + "\n\n❌ <b>STATUS: REJECTED</b>", ADMIN_ID, call.message.message_id, parse_mode="HTML")
-        try:
-            bot.send_message(target_user, "❌ <b>VIP Payment Rejected!</b>\nAapka payment receive nahi hua ya screenshot fake tha.", parse_mode="HTML")
-        except Exception:
-            pass
+        bot.edit_message_caption(call.message.caption + "\n❌ REJECTED", ADMIN_ID, call.message.message_id)
 
-# --- DAILY CHECK-IN BONUS ---
+# --- DAILY BONUS ---
 @bot.message_handler(func=lambda m: m.text == "📅 Daily Bonus")
 def daily_checkin(message):
     user_id = message.from_user.id
@@ -895,37 +885,16 @@ def daily_checkin(message):
     now = int(time.time())
     cursor.execute("SELECT last_checkin FROM users WHERE user_id = ?", (user_id,))
     last_time = cursor.fetchone()[0] or 0
-    cooldown = 86400
 
-    if now - last_time >= cooldown:
-        cursor.execute(
-            "UPDATE users SET balance = balance + ?, earn_daily = earn_daily + ?, last_checkin = ? WHERE user_id = ?",
-            (bonus, bonus, now, user_id)
-        )
+    if now - last_time >= 86400:
+        cursor.execute("UPDATE users SET balance = balance + ?, earn_daily = earn_daily + ?, last_checkin = ? WHERE user_id = ?", (bonus, bonus, now, user_id))
         conn.commit()
-        new_bal = get_balance(user_id)
-        badge = "👑 VIP Bonus" if vip else "Standard Bonus"
-        bot.send_message(
-            user_id,
-            f"🎉 <b>Daily Check-in Successful! ({badge})</b>\n\n"
-            f"💰 Aapko aaj ka <b>₹{fmt_rs(bonus)}</b> bonus mil gaya hai!\n"
-            f"💳 <b>New Balance:</b> ₹{fmt_rs(new_bal)}\n\n"
-            f"⏰ Agla bonus claim karne ke liye <b>24 ghante</b> baad wapas aayein.",
-            parse_mode="HTML"
-        )
+        bot.send_message(user_id, f"🎉 <b>Daily Bonus Claimed!</b> +₹{fmt_rs(bonus)} added!\n💳 Balance: ₹{fmt_rs(get_balance(user_id))}", parse_mode="HTML")
     else:
-        rem = cooldown - (now - last_time)
-        hrs = rem // 3600
-        mins = (rem % 3600) // 60
-        secs = rem % 60
-        bot.send_message(
-            user_id,
-            f"⏳ <b>Aaj ka Daily Bonus pehle hi claim ho chuka hai!</b>\n\n"
-            f"🕒 <b>Bacha Hua Time:</b> {hrs} ghante, {mins} minute, {secs} second",
-            parse_mode="HTML"
-        )
+        rem = 86400 - (now - last_time)
+        bot.send_message(user_id, f"⏳ Bacha Hua Time: <b>{rem//3600}h {(rem%3600)//60}m {(rem%60)}s</b>", parse_mode="HTML")
 
-# --- SELL GMAIL & GOOGLE CLOUD HANDLER ---
+# --- SELL GMAIL & CLOUD ---
 @bot.message_handler(func=lambda m: m.text == "💼 Sell Gmail / Cloud")
 def sell_accounts_menu(message):
     user_id = message.from_user.id
@@ -939,20 +908,9 @@ def sell_accounts_menu(message):
     c_rate = get_setting("cloud_rate", "150")
 
     markup = InlineKeyboardMarkup()
-    g_label = f"📧 Sell Gmail Account (₹{g_rate})" if g_active else "📧 Sell Gmail (OFF ❌)"
-    c_label = f"☁️ Sell Google Cloud (₹{c_rate})" if c_active else "☁️ Sell Google Cloud (OFF ❌)"
-    markup.add(InlineKeyboardButton(g_label, callback_data="sell_gmail"))
-    markup.add(InlineKeyboardButton(c_label, callback_data="sell_cloud"))
-
-    bot.send_message(
-        user_id,
-        "💼 <b>Sell Gmail & Google Cloud Accounts</b>\n\n"
-        f"• 📧 <b>Gmail Rate:</b> {'₹' + g_rate + ' (Available ✅)' if g_active else 'Abhi Band Hai ❌'}\n"
-        f"• ☁️ <b>Google Cloud Rate:</b> {'₹' + c_rate + ' (Available ✅)' if c_active else 'Abhi Band Hai ❌'}\n\n"
-        "Niche se category chunein:",
-        reply_markup=markup,
-        parse_mode="HTML"
-    )
+    markup.add(InlineKeyboardButton(f"📧 Sell Gmail (₹{g_rate})" if g_active else "📧 Sell Gmail (OFF ❌)", callback_data="sell_gmail"))
+    markup.add(InlineKeyboardButton(f"☁️ Sell Google Cloud (₹{c_rate})" if c_active else "☁️ Sell Google Cloud (OFF ❌)", callback_data="sell_cloud"))
+    bot.send_message(user_id, "💼 <b>Sell Gmail & Google Cloud Accounts</b>\nCategory chunein:", reply_markup=markup, parse_mode="HTML")
 
 @bot.callback_query_handler(func=lambda call: call.data in ["sell_gmail", "sell_cloud"])
 def sell_select_type(call):
@@ -963,113 +921,77 @@ def sell_select_type(call):
             return
         rate = float(get_setting("gmail_rate", "10"))
         acc_type = "Gmail Account"
-        guide = f"📧 <b>Sell Gmail (₹{fmt_rs(rate)})</b>\nFresh Gmail aur Password niche likh kar bhejein (2FA OFF honi chahiye):"
     else:
         if get_setting("cloud_active", "0") != "1":
-            bot.answer_callback_query(call.id, "❌ Abhi Google Cloud buying band hai!", show_alert=True)
+            bot.answer_callback_query(call.id, "❌ Abhi Cloud buying band hai!", show_alert=True)
             return
         rate = float(get_setting("cloud_rate", "150"))
         acc_type = "Google Cloud Account"
-        guide = f"☁️ <b>Sell Google Cloud (₹{fmt_rs(rate)})</b>\nBilling active account ka Email aur Password niche likh kar bhejein:"
 
     bot.delete_message(user_id, call.message.message_id)
-    msg = bot.send_message(user_id, guide, parse_mode="HTML")
+    msg = bot.send_message(user_id, f"✍️ Apna <b>{acc_type}</b> Email aur Password likh kar bhejein (Rate: ₹{fmt_rs(rate)}):", parse_mode="HTML")
     bot.register_next_step_handler(msg, process_sell_submission, acc_type, rate)
 
 def process_sell_submission(message, acc_type, rate):
     user_id = message.from_user.id
     details = (message.text or "").strip()
-
-    blocked = ["💰 Balance", "🔗 Refer & Earn", "📅 Daily Bonus", "🏆 Leaderboard", "💼 Sell Gmail / Cloud", "⚡ VIP Pass (Instant)", "🎟️ Promo Code", "📊 My Profile", "💸 Withdraw", "🆘 Support / Help", "/start"]
-    if details in blocked or "App Task" in details or "Map Reviews" in details or "Shortlink Task" in details or len(details) < 8:
-        bot.send_message(user_id, "❌ Submission Cancel!", reply_markup=main_menu())
+    if len(details) < 8 or details.startswith("/"):
+        bot.send_message(user_id, "❌ Cancel!", reply_markup=main_menu())
         return
-
     cursor.execute("INSERT INTO sell_submissions (user_id, acc_type, rate, details, status) VALUES (?, ?, ?, ?, 'pending')", (user_id, acc_type, rate, details))
     sub_id = cursor.lastrowid
     conn.commit()
-
-    bot.send_message(user_id, f"✅ <b>{acc_type} Submit Ho Gaya!</b> (Order #{sub_id})\nCheck hote hi ₹{fmt_rs(rate)} wallet mein add honge.", parse_mode="HTML", reply_markup=main_menu())
-
-    username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
+    bot.send_message(user_id, f"✅ {acc_type} (#{sub_id}) Submitted! Verify hote hi ₹{fmt_rs(rate)} milenge.", reply_markup=main_menu())
     markup = InlineKeyboardMarkup()
-    markup.add(
-        InlineKeyboardButton(f"✅ Approve (+₹{fmt_rs(rate)})", callback_data=f"s_approve_{sub_id}"),
-        InlineKeyboardButton("❌ Reject", callback_data=f"s_reject_{sub_id}")
-    )
-    bot.send_message(
-        ADMIN_ID,
-        f"💼 <b>NEW ACCOUNT SELL (#{sub_id})</b>\n"
-        f"📦 {acc_type} | ₹{fmt_rs(rate)}\n"
-        f"👤 {html.escape(message.from_user.first_name)} ({username}) | <code>{user_id}</code>\n\n"
-        f"<pre>{html.escape(details)}</pre>",
-        reply_markup=markup,
-        parse_mode="HTML"
-    )
+    markup.add(InlineKeyboardButton(f"✅ Approve (+₹{fmt_rs(rate)})", callback_data=f"s_approve_{sub_id}"), InlineKeyboardButton("❌ Reject", callback_data=f"s_reject_{sub_id}"))
+    bot.send_message(ADMIN_ID, f"💼 <b>SELL #{sub_id} ({acc_type} - ₹{fmt_rs(rate)})</b>\n🆔 <code>{user_id}</code>\n<pre>{html.escape(details)}</pre>", reply_markup=markup, parse_mode="HTML")
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("s_"))
 def admin_sell_decision(call):
     if call.from_user.id != ADMIN_ID:
         return
-    parts = call.data.split("_")
-    action = parts[1]
-    sub_id = int(parts[2])
-
+    _, action, sub_id_str = call.data.split("_")
+    sub_id = int(sub_id_str)
     cursor.execute("SELECT user_id, acc_type, rate, status FROM sell_submissions WHERE id = ?", (sub_id,))
     row = cursor.fetchone()
     if not row or row[3] != "pending":
-        bot.answer_callback_query(call.id, "Already processed!", show_alert=True)
         return
-
     target_user, acc_type, rate, _ = row
     if action == "approve":
-        ensure_user(target_user)
         cursor.execute("UPDATE sell_submissions SET status = 'approved' WHERE id = ?", (sub_id,))
         cursor.execute("UPDATE users SET balance = balance + ?, earn_sell = earn_sell + ? WHERE user_id = ?", (rate, rate, target_user))
         conn.commit()
-        bot.edit_message_text(call.message.html_text + "\n\n✅ <b>APPROVED</b>", ADMIN_ID, call.message.message_id, parse_mode="HTML")
+        bot.edit_message_text(call.message.html_text + "\n✅ APPROVED", ADMIN_ID, call.message.message_id, parse_mode="HTML")
         try:
-            bot.send_message(target_user, f"🎉 Aapka <b>{acc_type}</b> (#{sub_id}) approve ho gaya hai! <b>+₹{fmt_rs(rate)}</b> added.", parse_mode="HTML")
+            bot.send_message(target_user, f"🎉 {acc_type} (#{sub_id}) Approved! +₹{fmt_rs(rate)} added.")
         except Exception:
             pass
-    elif action == "reject":
+    else:
         cursor.execute("UPDATE sell_submissions SET status = 'rejected' WHERE id = ?", (sub_id,))
         conn.commit()
-        bot.edit_message_text(call.message.html_text + "\n\n❌ <b>REJECTED</b>", ADMIN_ID, call.message.message_id, parse_mode="HTML")
-        try:
-            bot.send_message(target_user, f"❌ Aapka <b>{acc_type}</b> (#{sub_id}) reject ho gaya hai.", parse_mode="HTML")
-        except Exception:
-            pass
+        bot.edit_message_text(call.message.html_text + "\n❌ REJECTED", ADMIN_ID, call.message.message_id, parse_mode="HTML")
 
-# --- TOP 10 LEADERBOARD ---
+# --- LEADERBOARD, PROMO & PROFILE ---
 @bot.message_handler(func=lambda m: m.text == "🏆 Leaderboard")
 def show_leaderboard(message):
     user_id = message.from_user.id
-    ensure_user(user_id, message.from_user.first_name or "User")
     if not is_joined_all(user_id):
         return start(message)
-
     top_users = get_top_referrers(10)
     medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
     lines = ["🏆 <b>TOP 10 REFERRERS LEADERBOARD</b>\n"]
+    for idx, (uid, fname, rcount) in enumerate(top_users):
+        lines.append(f"{medals[idx]} <b>{html.escape(fname)[:15]}</b> — {rcount} Refs | 🎁 <b>₹{LEADERBOARD_PRIZES[idx]}</b>")
     if not top_users:
-        lines.append("Abhi tak kisi ne referral nahi banaya hai. Pehle refer karke <b>Rank #1 (₹30 Prize)</b> hasil karein!\n")
-    else:
-        for idx, (uid, fname, rcount) in enumerate(top_users):
-            prize = LEADERBOARD_PRIZES[idx]
-            lines.append(f"{medals[idx]} <b>{html.escape(fname)[:15]}</b> — {rcount} Refs | 🎁 <b>₹{prize}</b>")
-
+        lines.append("Abhi koi referrer nahi hai. Rank #1 par aakar ₹30 jeetein!\n")
     lines.append("\n📌 <b>Prizes:</b> 1st: ₹30 | 2nd: ₹20 | 3rd: ₹15 | 4th: ₹10 | 5th: ₹8 | 6th: ₹6 | 7th: ₹5 | 8th: ₹4 | 9th: ₹3 | 10th: ₹2")
     bot.send_message(user_id, "\n".join(lines), parse_mode="HTML")
 
-# --- PROMO CODE / LIFAFA CLAIM ---
 @bot.message_handler(func=lambda m: m.text == "🎟️ Promo Code")
 def ask_promo_code(message):
-    user_id = message.from_user.id
-    ensure_user(user_id, message.from_user.first_name or "User")
-    if not is_joined_all(user_id):
+    if not is_joined_all(message.from_user.id):
         return start(message)
-    msg = bot.send_message(user_id, "🎟️ Channel (@Realearner8) par diya gaya <b>Secret Promo Code</b> likh kar bhejein:", parse_mode="HTML")
+    msg = bot.send_message(message.from_user.id, "🎟️ Channel (@Realearner8) par diya gaya <b>Promo Code</b> likhein:", parse_mode="HTML")
     bot.register_next_step_handler(msg, redeem_promo_code)
 
 def redeem_promo_code(message):
@@ -1078,24 +1000,19 @@ def redeem_promo_code(message):
     cursor.execute("SELECT amount, max_uses, used_count FROM promo_codes WHERE code = ?", (code,))
     promo = cursor.fetchone()
     if not promo:
-        bot.send_message(user_id, "❌ <b>Invalid Promo Code!</b>", parse_mode="HTML", reply_markup=main_menu())
+        bot.send_message(user_id, "❌ Invalid Promo Code!", reply_markup=main_menu())
         return
     amount, max_uses, used_count = promo
     cursor.execute("SELECT 1 FROM promo_claims WHERE user_id = ? AND code = ?", (user_id, code))
-    if cursor.fetchone():
-        bot.send_message(user_id, "⚠️ Aap yeh code pehle hi claim kar chuke hain!", reply_markup=main_menu())
+    if cursor.fetchone() or used_count >= max_uses:
+        bot.send_message(user_id, "⚠️ Code already claimed or limit over!", reply_markup=main_menu())
         return
-    if used_count >= max_uses:
-        bot.send_message(user_id, f"😢 <b>Lifafa Over!</b> ({max_uses} users limit poori ho chuki hai)", parse_mode="HTML", reply_markup=main_menu())
-        return
-
     cursor.execute("INSERT INTO promo_claims (user_id, code) VALUES (?, ?)", (user_id, code))
     cursor.execute("UPDATE promo_codes SET used_count = used_count + 1 WHERE code = ?", (code,))
     cursor.execute("UPDATE users SET balance = balance + ?, earn_promo = earn_promo + ? WHERE user_id = ?", (amount, amount, user_id))
     conn.commit()
-    bot.send_message(user_id, f"🎉 <b>Lifafa Claimed!</b> +₹{fmt_rs(amount)} added!", parse_mode="HTML", reply_markup=main_menu())
+    bot.send_message(user_id, f"🎉 Lifafa Claimed! +₹{fmt_rs(amount)} added!", reply_markup=main_menu())
 
-# --- MY PROFILE ---
 @bot.message_handler(func=lambda m: m.text == "📊 My Profile")
 def my_profile(message):
     user_id = message.from_user.id
@@ -1103,31 +1020,18 @@ def my_profile(message):
     ensure_user(user_id, fname)
     if not is_joined_all(user_id):
         return start(message)
-
-    cursor.execute("""
-        SELECT balance, is_vip, earn_refer, earn_daily, earn_app, earn_review, earn_promo, earn_sell, earn_shortlink, total_withdrawn
-        FROM users WHERE user_id = ?
-    """, (user_id,))
+    cursor.execute("SELECT balance, is_vip, earn_refer, earn_daily, earn_app, earn_review, earn_promo, earn_sell, earn_shortlink, total_withdrawn FROM users WHERE user_id = ?", (user_id,))
     bal, vip, e_ref, e_day, e_app, e_rev, e_pro, e_sell, e_sl, t_wd = cursor.fetchone()
     total_refs, active_refs, left_refs = get_referral_stats(user_id)
-    status_txt = "👑 VIP Member (Instant Withdraw)" if vip == 1 else "Standard Member"
-
     bot.send_message(
         user_id,
-        f"📊 <b>MY PROFILE & EARNING REPORT</b>\n\n"
-        f"👤 <b>Name:</b> {html.escape(fname)}\n"
-        f"🎖️ <b>Account Status:</b> {status_txt}\n"
-        f"💰 <b>Current Balance:</b> ₹{fmt_rs(bal)}\n\n"
+        f"📊 <b>MY PROFILE</b> ({'👑 VIP' if vip==1 else 'Standard'})\n\n"
+        f"💰 <b>Balance:</b> ₹{fmt_rs(bal)} | 🏦 <b>Withdrawn:</b> ₹{fmt_rs(t_wd)}\n"
         f"👥 <b>Referrals:</b> {total_refs} (Active: {active_refs} | Left: {left_refs})\n\n"
-        f"💵 <b>Earning Breakdown:</b>\n"
-        f"• 🔗 Refer & Earn: ₹{fmt_rs(e_ref)}\n"
-        f"• 📅 Daily Check-in: ₹{fmt_rs(e_day)}\n"
-        f"• 🔗 Shortlink Task: ₹{fmt_rs(e_sl)}\n"
-        f"• 🎁 ProRewards App: ₹{fmt_rs(e_app)}\n"
-        f"• 🗺️ Map Reviews: ₹{fmt_rs(e_rev)}\n"
-        f"• 💼 Gmail / Cloud Sell: ₹{fmt_rs(e_sell)}\n"
-        f"• 🎟️ Promo Codes: ₹{fmt_rs(e_pro)}\n\n"
-        f"🏦 <b>Total Withdrawn:</b> ₹{fmt_rs(t_wd)}",
+        f"💵 <b>Earnings:</b>\n"
+        f"• Refer: ₹{fmt_rs(e_ref)} | Daily: ₹{fmt_rs(e_day)}\n"
+        f"• Shortlink: ₹{fmt_rs(e_sl)} | App Task: ₹{fmt_rs(e_app)}\n"
+        f"• Reviews: ₹{fmt_rs(e_rev)} | Sell: ₹{fmt_rs(e_sell)} | Promo: ₹{fmt_rs(e_pro)}",
         parse_mode="HTML"
     )
 
@@ -1135,27 +1039,19 @@ def my_profile(message):
 @bot.message_handler(func=lambda m: m.text and "Map Reviews" in m.text)
 def map_reviews_handler(message):
     user_id = message.from_user.id
-    ensure_user(user_id, message.from_user.first_name or "User")
     if not is_joined_all(user_id):
         return start(message)
-
-    is_active = get_setting("review_active", "0")
-    rev_link = get_setting("review_link", "")
-
-    if is_active != "1" or not rev_link:
-        bot.send_message(user_id, "⏳ <b>Abhi Map Reviews available nahi hain!</b> Request Admin ko bhej di gayi hai.", parse_mode="HTML")
-        username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
-        bot.send_message(ADMIN_ID, f"🔔 <b>MAP REVIEW DEMAND:</b> {html.escape(message.from_user.first_name)} ({username}) | <code>{user_id}</code>", parse_mode="HTML")
+    if get_setting("review_active", "0") != "1" or not get_setting("review_link", ""):
+        bot.send_message(user_id, "⏳ Abhi Map Reviews available nahi hain! Request Admin ko bhej di gayi hai.")
+        bot.send_message(ADMIN_ID, f"🔔 <b>MAP REVIEW DEMAND:</b> {html.escape(message.from_user.first_name)} | <code>{user_id}</code>", parse_mode="HTML")
         return
-
     cursor.execute("SELECT status FROM review_tasks WHERE user_id = ?", (user_id,))
     row = cursor.fetchone()
     if row and row[0] in ["approved", "pending"]:
         bot.send_message(user_id, "✅ Aap pehle hi review submit kar chuke hain!")
         return
-
     markup = InlineKeyboardMarkup()
-    markup.add(InlineKeyboardButton("📍 Open Google Maps", url=rev_link))
+    markup.add(InlineKeyboardButton("📍 Open Google Maps", url=get_setting("review_link")))
     markup.add(InlineKeyboardButton("📸 Submit Screenshot", callback_data="submit_review"))
     bot.send_message(user_id, f"🗺️ <b>Map Review Task (₹{fmt_rs(REVIEW_REWARD)})</b>\n5-Star review dekar screenshot submit karein:", reply_markup=markup, parse_mode="HTML")
 
@@ -1174,7 +1070,7 @@ def receive_review_screenshot(message):
     bot.send_message(user_id, "✅ Review Screenshot Submitted!", reply_markup=main_menu())
     markup = InlineKeyboardMarkup()
     markup.add(InlineKeyboardButton(f"✅ Approve (+₹{fmt_rs(REVIEW_REWARD)})", callback_data=f"r_approve_{user_id}"), InlineKeyboardButton("❌ Reject", callback_data=f"r_reject_{user_id}"))
-    bot.send_photo(ADMIN_ID, message.photo[-1].file_id, caption=f"🗺️ <b>MAP REVIEW PROOF</b> | <code>{user_id}</code>", reply_markup=markup, parse_mode="HTML")
+    bot.send_photo(ADMIN_ID, message.photo[-1].file_id, caption=f"🗺️ <b>REVIEW PROOF</b> | <code>{user_id}</code>", reply_markup=markup, parse_mode="HTML")
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("r_"))
 def admin_review_decision(call):
@@ -1196,11 +1092,10 @@ def admin_review_decision(call):
         conn.commit()
         bot.edit_message_caption(call.message.caption + "\n❌ REJECTED", ADMIN_ID, call.message.message_id)
 
-# --- APP TASK ---
+# --- APP TASK (DYNAMIC TEXT & CONFIG) ---
 @bot.message_handler(func=lambda m: m.text and "App Task" in m.text)
 def app_task(message):
     user_id = message.from_user.id
-    ensure_user(user_id, message.from_user.first_name or "User")
     if not is_joined_all(user_id):
         return start(message)
     cursor.execute("SELECT status FROM tasks WHERE user_id = ?", (user_id,))
@@ -1208,10 +1103,24 @@ def app_task(message):
     if row and row[0] in ["approved", "pending"]:
         bot.send_message(user_id, "✅ Aap pehle hi App Task submit kar chuke hain!")
         return
+
+    app_link, app_code, app_rew = get_app_config()
+    custom_txt = get_setting("app_custom_text", "")
+
+    if custom_txt:
+        body = f"{html.escape(custom_txt)}\n\n🔑 <b>Referral Code:</b> <code>{html.escape(app_code)}</code>\n💰 <b>Reward:</b> ₹{fmt_rs(app_rew)}"
+    else:
+        body = (
+            f"🎁 <b>Special App Task — Earn ₹{fmt_rs(app_rew)}!</b>\n\n"
+            f"1️⃣ Niche button se App download karein.\n"
+            f"2️⃣ Signup karte waqt Referral Code daalein: <code>{html.escape(app_code)}</code>\n"
+            f"3️⃣ Register karne ke baad Screenshot bhej dein!"
+        )
+
     markup = InlineKeyboardMarkup()
-    markup.add(InlineKeyboardButton("📲 Download ProRewards", url=APP_LINK))
+    markup.add(InlineKeyboardButton("📲 Download App", url=app_link))
     markup.add(InlineKeyboardButton("📸 Submit Screenshot", callback_data="submit_task"))
-    bot.send_message(user_id, f"🎁 <b>ProRewards Task (₹{fmt_rs(TASK_REWARD)})</b>\nCode: <code>{APP_REF_CODE}</code> use karke screenshot bhejein:", reply_markup=markup, parse_mode="HTML")
+    bot.send_message(user_id, body, reply_markup=markup, parse_mode="HTML", disable_web_page_preview=True)
 
 @bot.callback_query_handler(func=lambda call: call.data == "submit_task")
 def ask_task_screenshot(call):
@@ -1223,11 +1132,12 @@ def receive_task_screenshot(message):
     if not message.photo:
         bot.send_message(user_id, "❌ Sirf Photo bhejein!", reply_markup=main_menu())
         return
+    _, _, app_rew = get_app_config()
     cursor.execute("INSERT OR REPLACE INTO tasks (user_id, status) VALUES (?, 'pending')", (user_id,))
     conn.commit()
     bot.send_message(user_id, "✅ App Screenshot Submitted!", reply_markup=main_menu())
     markup = InlineKeyboardMarkup()
-    markup.add(InlineKeyboardButton(f"✅ Approve (+₹{fmt_rs(TASK_REWARD)})", callback_data=f"t_approve_{user_id}"), InlineKeyboardButton("❌ Reject", callback_data=f"t_reject_{user_id}"))
+    markup.add(InlineKeyboardButton(f"✅ Approve (+₹{fmt_rs(app_rew)})", callback_data=f"t_approve_{user_id}"), InlineKeyboardButton("❌ Reject", callback_data=f"t_reject_{user_id}"))
     bot.send_photo(ADMIN_ID, message.photo[-1].file_id, caption=f"📸 <b>APP TASK PROOF</b> | <code>{user_id}</code>", reply_markup=markup, parse_mode="HTML")
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("t_"))
@@ -1236,13 +1146,14 @@ def admin_task_decision(call):
         return
     _, action, uid_str = call.data.split("_")
     target_user = int(uid_str)
+    _, _, app_rew = get_app_config()
     if action == "approve":
         cursor.execute("UPDATE tasks SET status = 'approved' WHERE user_id = ?", (target_user,))
-        cursor.execute("UPDATE users SET balance = balance + ?, earn_app = earn_app + ? WHERE user_id = ?", (TASK_REWARD, TASK_REWARD, target_user))
+        cursor.execute("UPDATE users SET balance = balance + ?, earn_app = earn_app + ? WHERE user_id = ?", (app_rew, app_rew, target_user))
         conn.commit()
         bot.edit_message_caption(call.message.caption + "\n✅ APPROVED", ADMIN_ID, call.message.message_id)
         try:
-            bot.send_message(target_user, f"🎉 ProRewards Task Approved! +₹{fmt_rs(TASK_REWARD)} added.")
+            bot.send_message(target_user, f"🎉 App Task Approved! +₹{fmt_rs(app_rew)} added.")
         except Exception:
             pass
     else:
@@ -1254,85 +1165,59 @@ def admin_task_decision(call):
 @bot.message_handler(func=lambda m: m.text == "💰 Balance")
 def check_balance(message):
     user_id = message.from_user.id
-    ensure_user(user_id, message.from_user.first_name or "User")
     if not is_joined_all(user_id):
         return start(message)
     bal = get_balance(user_id)
     vip = is_user_vip(user_id)
     total, active, left = get_referral_stats(user_id)
-    time_txt = "⚡ 10 Mins (VIP Instant)" if vip else "3 to 4 Days"
     bot.send_message(
         user_id,
-        f"💰 <b>Aapka Current Balance:</b> ₹{fmt_rs(bal)}\n"
-        f"👥 <b>Total Referrals:</b> {total} (Active: {active})\n\n"
-        f"💸 <b>Minimum Withdraw:</b> ₹{fmt_rs(MIN_WITHDRAW)}\n"
-        f"⚠️ <b>Withdraw Fee:</b> ₹{fmt_rs(WITHDRAW_FEE)}\n"
-        f"⏳ <b>Processing Time:</b> {time_txt}",
+        f"💰 <b>Balance:</b> ₹{fmt_rs(bal)} | 👥 <b>Refs:</b> {total} (Active: {active})\n"
+        f"💸 <b>Min Withdraw:</b> ₹{fmt_rs(MIN_WITHDRAW)} (Fee: ₹{fmt_rs(WITHDRAW_FEE)})\n"
+        f"⏳ <b>Time:</b> {'⚡ 10 Mins (VIP)' if vip else '3 to 4 Days'}",
         parse_mode="HTML"
     )
 
 @bot.message_handler(func=lambda m: m.text == "🔗 Refer & Earn")
 def refer_link(message):
     user_id = message.from_user.id
-    ensure_user(user_id, message.from_user.first_name or "User")
     if not is_joined_all(user_id):
         return start(message)
-    bot_username = bot.get_me().username
-    link = f"https://t.me/{bot_username}?start={user_id}"
+    link = f"https://t.me/{bot.get_me().username}?start={user_id}"
     markup = InlineKeyboardMarkup()
-    markup.add(InlineKeyboardButton("📢 Official Channel", url="https://t.me/Realearner8"))
-    markup.add(InlineKeyboardButton("👥 Official Group", url="https://t.me/Realearner80"))
-    bot.send_message(
-        user_id,
-        f"🎁 <b>Har Valid Refer par ₹{fmt_rs(REFER_BONUS)} Kamayein!</b>\n\n"
-        f"🔗 <b>Aapka Referral Link:</b>\n<code>{link}</code>",
-        reply_markup=markup,
-        parse_mode="HTML"
-    )
+    markup.add(InlineKeyboardButton("📢 Official Channel", url=MAIN_CHANNEL["link"]))
+    markup.add(InlineKeyboardButton("👥 Official Group", url=MAIN_GROUP["link"]))
+    bot.send_message(user_id, f"🎁 <b>Har Valid Refer par ₹{fmt_rs(REFER_BONUS)} Kamayein!</b>\n\n🔗 <b>Aapka Link:</b>\n<code>{link}</code>", reply_markup=markup, parse_mode="HTML")
 
 @bot.message_handler(func=lambda m: m.text == "💸 Withdraw")
 def withdraw_step1(message):
     user_id = message.from_user.id
-    ensure_user(user_id, message.from_user.first_name or "User")
     if not is_joined_all(user_id):
         return start(message)
     bal = get_balance(user_id)
-    vip = is_user_vip(user_id)
-    time_txt = "⚡ 10 Mins (VIP Instant)" if vip else "3 to 4 Days"
-
     if bal < MIN_WITHDRAW:
         bot.send_message(user_id, f"❌ Minimum Withdraw ₹{fmt_rs(MIN_WITHDRAW)} hai. Aapka balance: ₹{fmt_rs(bal)}")
-    else:
-        final_payout = round(bal - WITHDRAW_FEE, 2)
-        markup = InlineKeyboardMarkup()
-        markup.add(InlineKeyboardButton("📲 UPI Transfer", callback_data="wd_UPI"))
-        markup.add(InlineKeyboardButton("🛒 Amazon Gift Card", callback_data="wd_Amazon Gift Card"))
-        markup.add(InlineKeyboardButton("▶️ Google Play Redeem Code", callback_data="wd_Google Play Code"))
-        bot.send_message(
-            user_id,
-            f"✅ <b>Balance:</b> ₹{fmt_rs(bal)} | <b>Fee:</b> ₹{fmt_rs(WITHDRAW_FEE)}\n"
-            f"💵 <b>Net Payout:</b> ₹{fmt_rs(final_payout)}\n"
-            f"⏳ <b>Time:</b> {time_txt}\n\nPayment method chunein:",
-            reply_markup=markup,
-            parse_mode="HTML"
-        )
+        return
+    final_payout = round(bal - WITHDRAW_FEE, 2)
+    markup = InlineKeyboardMarkup()
+    markup.add(InlineKeyboardButton("📲 UPI Transfer", callback_data="wd_UPI"))
+    markup.add(InlineKeyboardButton("🛒 Amazon Gift Card", callback_data="wd_Amazon Gift Card"))
+    markup.add(InlineKeyboardButton("▶️ Google Play Redeem Code", callback_data="wd_Google Play Code"))
+    bot.send_message(user_id, f"✅ Balance: ₹{fmt_rs(bal)} | Net Payout: <b>₹{fmt_rs(final_payout)}</b>\nMethod chunein:", reply_markup=markup, parse_mode="HTML")
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("wd_"))
 def withdraw_method(call):
     method = call.data.split("_", 1)[1]
-    user_id = call.from_user.id
-    bot.delete_message(user_id, call.message.message_id)
-    prompt = "Apna <b>UPI ID</b> likh kar bhejein:" if method == "UPI" else f"Apna <b>Email ID</b> likh kar bhejein ({method} ke liye):"
-    msg = bot.send_message(user_id, prompt, parse_mode="HTML")
+    bot.delete_message(call.from_user.id, call.message.message_id)
+    msg = bot.send_message(call.from_user.id, f"Apna <b>{'UPI ID' if method=='UPI' else 'Email ID'}</b> likh kar bhejein:", parse_mode="HTML")
     bot.register_next_step_handler(msg, process_withdraw, method)
 
 def process_withdraw(message, method):
     user_id = message.from_user.id
     details = (message.text or "").strip()
     if len(details) < 5 or details.startswith("/"):
-        bot.send_message(user_id, "❌ Invalid Details! Dubara Withdraw button dabayein.", reply_markup=main_menu())
+        bot.send_message(user_id, "❌ Invalid Details!", reply_markup=main_menu())
         return
-
     bal = get_balance(user_id)
     vip = is_user_vip(user_id)
     if bal >= MIN_WITHDRAW:
@@ -1340,30 +1225,8 @@ def process_withdraw(message, method):
         total, active, left = get_referral_stats(user_id)
         cursor.execute("UPDATE users SET balance = 0.0, total_withdrawn = total_withdrawn + ? WHERE user_id = ?", (bal, user_id))
         conn.commit()
-
-        time_msg = "⚡ <b>VIP Priority:</b> 10 minute mein payment mil jayegi!" if vip else "⏳ Payment <b>3 to 4 days</b> mein bhej di jayegi!"
-        vip_tag = "👑 VIP INSTANT WITHDRAW" if vip else "🔔 NEW WITHDRAW REQUEST"
-
-        bot.send_message(
-            user_id,
-            f"✅ <b>Withdraw Request Submitted!</b>\n"
-            f"💵 Net Payout: ₹{fmt_rs(final_payout)} ({method})\n"
-            f"📝 Details: <code>{html.escape(details)}</code>\n\n{time_msg}",
-            parse_mode="HTML",
-            reply_markup=main_menu()
-        )
-
-        username = f"@{message.from_user.username}" if message.from_user.username else "No Username"
-        bot.send_message(
-            ADMIN_ID,
-            f"{vip_tag}\n\n"
-            f"👤 {html.escape(message.from_user.first_name)} ({username}) | <code>{user_id}</code>\n"
-            f"💵 <b>Payable:</b> ₹{fmt_rs(final_payout)} | <b>Method:</b> {method}\n"
-            f"📝 <b>Details:</b> <code>{html.escape(details)}</code>\n"
-            f"📊 Refs: Total {total} | Active {active} | Left {left}\n\n"
-            f"<code>/msg {user_id} Aapka ₹{fmt_rs(final_payout)} {method} bhej diya gaya hai: </code>",
-            parse_mode="HTML"
-        )
+        bot.send_message(user_id, f"✅ <b>Withdraw Submitted!</b>\nNet: ₹{fmt_rs(final_payout)} ({method})\n⏳ {'⚡ 10 mins (VIP)' if vip else '3 to 4 days'}", parse_mode="HTML", reply_markup=main_menu())
+        bot.send_message(ADMIN_ID, f"{'👑 VIP WITHDRAW' if vip else '🔔 WITHDRAW'}\n👤 {html.escape(message.from_user.first_name)} | <code>{user_id}</code>\n💵 ₹{fmt_rs(final_payout)} ({method}): <code>{html.escape(details)}</code>\n📊 Refs: {total} (Active: {active})\n<code>/msg {user_id} Aapka ₹{fmt_rs(final_payout)} {method} bhej diya gaya hai: </code>", parse_mode="HTML")
 
 if __name__ == "__main__":
     threading.Thread(target=run_web).start()
