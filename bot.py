@@ -605,6 +605,28 @@ def delete_promo_code(message):
         code = parts[1].upper().strip()
         db_query("DELETE FROM promo_codes WHERE code = %s", (code,))
         bot.send_message(ADMIN_ID, f"🗑️ Code <code>{code}</code> deleted.", parse_mode="HTML")
+@bot.message_handler(commands=['userinfo'])
+def user_info_cmd(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    parts = message.text.split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        bot.send_message(ADMIN_ID, "❌ Format: <code>/userinfo USER_ID</code>", parse_mode="HTML")
+        return
+    uid = int(parts[1])
+    row = db_query("SELECT first_name, balance, is_vip, total_withdrawn FROM users WHERE user_id = %s", (uid,), fetch="one")
+    if not row:
+        bot.send_message(ADMIN_ID, "❌ User database mein nahi mila.")
+        return
+    total, active, left = get_referral_stats(uid)
+    bot.send_message(
+        ADMIN_ID,
+        f"🔍 <b>USER RECORD ({uid})</b>\n"
+        f"👤 Name: {html.escape(row[0])}\n"
+        f"💰 Balance: <b>₹{fmt_rs(row[1])}</b> | 👑 VIP: {'Yes' if row[2]==1 else 'No'}\n"
+        f"👥 Refs: Total {total} (Active: {active}) | 🏦 Withdrawn: ₹{fmt_rs(row[3])}",
+        parse_mode="HTML"
+    )
 
 @bot.message_handler(commands=['paytop10'])
 def pay_top_10(message):
