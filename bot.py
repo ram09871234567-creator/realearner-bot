@@ -14,7 +14,7 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 
 MAIN_CHANNEL = {"username": "@Realearner8", "link": "https://t.me/Realearner8", "label": "📢 Join Channel (@Realearner8)"}
 MAIN_GROUP = {"username": "@Realearner80", "link": "https://t.me/Realearner80", "label": "👥 Join Group (@Realearner80)"}
-DEFAULT_ESCROW_LINK = "https://t.me/Realearnerescrow"
+ESCROW_GROUP = {"username": "@Realearnerescrow", "link": "https://t.me/Realearnerescrow", "label": "🛡️ Join Escrow Group (@Realearnerescrow)"}
 DEFAULT_WHATSAPP_LINK = "https://chat.whatsapp.com/GlExsHXbvaKD8RpVai5P4W?s=cl&p=a&iam=2"
 
 ADMIN_ID = 6674128951
@@ -262,7 +262,7 @@ def set_setting(key, value):
     )
 
 def get_escrow_link():
-    return get_setting("escrow_link", DEFAULT_ESCROW_LINK)
+    return get_setting("escrow_link", ESCROW_GROUP["link"])
 
 def get_whatsapp_link():
     return get_setting("whatsapp_link", DEFAULT_WHATSAPP_LINK)
@@ -322,8 +322,9 @@ def run_web():
     port = int(os.environ.get("PORT", 8080))
     app.run(host="0.0.0.0", port=port)
 
-# --- CHECK CHANNEL & OPTIONAL GROUP MEMBERSHIP ---
+# --- STRICT MEMBERSHIP CHECK (@Realearner8 + @Realearnerescrow) ---
 def is_joined_all(user_id):
+    # 1. Verify Main Channel (@Realearner8)
     try:
         st_ch = bot.get_chat_member(MAIN_CHANNEL["username"], user_id).status
         if st_ch not in ['member', 'administrator', 'creator']:
@@ -331,6 +332,16 @@ def is_joined_all(user_id):
     except Exception:
         return False
 
+    # 2. Verify Escrow Group (@Realearnerescrow) - Default ON
+    if get_setting("check_escrow", "1") == "1":
+        try:
+            st_esc = bot.get_chat_member(ESCROW_GROUP["username"], user_id).status
+            if st_esc not in ['member', 'administrator', 'creator']:
+                return False
+        except Exception:
+            return False
+
+    # 3. Verify Main Group (@Realearner80) - Optional toggle
     if get_setting("check_group", "0") == "1":
         try:
             st_gr = bot.get_chat_member(MAIN_GROUP["username"], user_id).status
@@ -384,6 +395,8 @@ def admin_help(message):
     if message.from_user.id != ADMIN_ID:
         return
     sl_status = f"ON ✅ (₹{fmt_rs(get_sl_reward())})" if get_setting("sl_active", "0") == "1" else "OFF ❌"
+    esc_status = "ON ✅" if get_setting("check_escrow", "1") == "1" else "OFF ❌"
+    grp_status = "ON ✅" if get_setting("check_group", "0") == "1" else "OFF ❌"
     dbl_status = "ON ✅" if get_setting("double_active", "1") == "1" else "OFF ❌"
     spin_status = "ON ✅" if get_setting("spin_active", "1") == "1" else "OFF ❌"
     contact_u = get_setting("contact_user", DEFAULT_CONTACT)
@@ -392,32 +405,50 @@ def admin_help(message):
     bot.send_message(
         ADMIN_ID,
         f"👑 <b>ADMIN CONTROL PANEL (☁️ CLOUD DB)</b>\n\n"
-        f"👤 <b>User & Group Links Tools:</b>\n"
+        f"🔒 <b>Join Verification:</b>\n"
+        f"• Escrow (@Realearnerescrow): <b>{esc_status}</b> → <code>/checkescrow on</code> | <code>off</code>\n"
+        f"• Main Group (@Realearner80): <b>{grp_status}</b> → <code>/checkgroup on</code> | <code>off</code>\n\n"
+        f"👤 <b>User & Links Tools:</b>\n"
         f"• Check User: <code>/userinfo USER_ID</code>\n"
         f"• Add/Cut Bal: <code>/addbal USER_ID 50</code> (or <code>-50</code>)\n"
         f"• Footer Contact ({contact_u}): <code>/setcontact @realearner2</code>\n"
-        f"• Change WhatsApp Link: <code>/setwhatsapp LINK</code>\n"
-        f"• Change Escrow Link: <code>/setescrow LINK</code>\n\n"
+        f"• WhatsApp/Escrow URL: <code>/setwhatsapp LINK</code> | <code>/setescrow LINK</code>\n\n"
         f"💼 <b>1. Sell Rates (User Sells to You):</b>\n"
-        f"• Gmail: <code>/setrate gmail 10</code> | <code>/offrate gmail</code>\n"
-        f"• Cloud: <code>/setrate cloud 150</code> | <code>/offrate cloud</code>\n"
-        f"• WhatsApp: <code>/setrate whatsapp 40</code> | <code>/offrate whatsapp</code>\n"
-        f"• Telegram: <code>/setrate telegram 30</code> | <code>/offrate telegram</code>\n\n"
+        f"• <code>/setrate gmail 10</code> | <code>/setrate cloud 150</code>\n"
+        f"• <code>/setrate whatsapp 40</code> | <code>/setrate telegram 30</code>\n"
+        f"• Off: <code>/offrate gmail</code> (or cloud/whatsapp/telegram)\n\n"
         f"🛒 <b>2. Buy Stock (User Buys from You):</b>\n"
-        f"• Add Stock: <code>/addstock Category | Price | Details</code>\n"
-        f"• View/Del Stock: <code>/liststock</code> | <code>/delstock ID</code>\n\n"
-        f"💸 <b>3. Give ₹1 Get ₹2 ({dbl_status}):</b>\n"
-        f"• Set Offer: <code>/setdouble 1 2</code> | <code>/offdouble</code>\n\n"
+        f"• Add: <code>/addstock Category | Price | Details</code>\n"
+        f"• List/Del: <code>/liststock</code> | <code>/delstock ID</code>\n\n"
+        f"💸 <b>3. Give ₹1 Get ₹2 ({dbl_status}):</b> <code>/setdouble 1 2</code> | <code>/offdouble</code>\n\n"
         f"🎁 <b>4. Apps & Reviews:</b>\n"
         f"• App: <code>/addapp Name | Link | Code | 5 | Inst</code> | <code>/listapps</code> | <code>/delapp ID</code>\n"
         f"• Review: <code>/addreview Title | Link | 5 | Comment</code> | <code>/listreviews</code> | <code>/delreview ID</code>\n\n"
         f"⚡ <b>5. VIP, Shortlink, Spin & More:</b>\n"
         f"• VIP: Reply QR with <code>/setvipqr</code> | <code>/setvipprice 1</code> | <code>/setupi {upi_id}</code>\n"
         f"• Shortlink ({sl_status}): <code>/setlink LINK CODE</code> | <code>/setlinkreward 0.50</code> | <code>/offlink</code>\n"
-        f"• Spin ({spin_status}): <code>/setspin on</code> | <code>off</code> | Group: <code>/checkgroup off</code>\n"
+        f"• Spin ({spin_status}): <code>/setspin on</code> | <code>off</code>\n"
         f"• Lifafa: <code>/addcode REAL7 2 7</code> | <code>/insights</code> | <code>/paytop10</code> | <code>/broadcast MSG</code>",
         parse_mode="HTML"
     )
+
+@bot.message_handler(commands=['checkescrow'])
+def toggle_escrow_check(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    arg = message.text.replace("/checkescrow", "", 1).strip().lower()
+    if arg in ["on", "off"]:
+        set_setting("check_escrow", "1" if arg == "on" else "0")
+        bot.send_message(ADMIN_ID, f"✅ Escrow Group (@Realearnerescrow) verification <b>{arg.upper()}</b>.", parse_mode="HTML")
+
+@bot.message_handler(commands=['checkgroup'])
+def toggle_group_check(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    arg = message.text.replace("/checkgroup", "", 1).strip().lower()
+    if arg in ["on", "off"]:
+        set_setting("check_group", "1" if arg == "on" else "0")
+        bot.send_message(ADMIN_ID, f"✅ Main Group (@Realearner80) verification <b>{arg.upper()}</b>.", parse_mode="HTML")
 
 @bot.message_handler(commands=['setwhatsapp'])
 def set_whatsapp_link_cmd(message):
@@ -601,15 +632,6 @@ def toggle_spin(message):
     if arg in ["on", "off"]:
         set_setting("spin_active", "1" if arg == "on" else "0")
         bot.send_message(ADMIN_ID, f"✅ Lucky Spin <b>{arg.upper()}</b>.", parse_mode="HTML")
-
-@bot.message_handler(commands=['checkgroup'])
-def toggle_group_check(message):
-    if message.from_user.id != ADMIN_ID:
-        return
-    arg = message.text.replace("/checkgroup", "", 1).strip().lower()
-    if arg in ["on", "off"]:
-        set_setting("check_group", "1" if arg == "on" else "0")
-        bot.send_message(ADMIN_ID, f"✅ Group verification <b>{arg.upper()}</b>.", parse_mode="HTML")
 
 @bot.message_handler(commands=['setvipqr'])
 def set_vip_qr_photo(message):
@@ -841,7 +863,7 @@ def direct_user_msg(message):
     except Exception as e:
         bot.send_message(ADMIN_ID, f"❌ Error: {e}")
 
-# --- /START COMMAND ---
+# --- /START COMMAND (ALL CHANNELS & GROUPS + STRICT VERIFY) ---
 @bot.message_handler(commands=['start'])
 def start(message):
     user_id = message.from_user.id
@@ -852,12 +874,20 @@ def start(message):
 
     if not is_joined_all(user_id):
         markup = InlineKeyboardMarkup()
-        markup.add(InlineKeyboardButton(MAIN_CHANNEL["label"], url=MAIN_CHANNEL["link"]))
-        markup.add(InlineKeyboardButton(MAIN_GROUP["label"], url=MAIN_GROUP["link"]))
-        markup.add(InlineKeyboardButton("✅ Joined Both / Check", callback_data="check_join"))
+        markup.add(InlineKeyboardButton("📢 Join Main Channel (@Realearner8)", url=MAIN_CHANNEL["link"]))
+        markup.add(InlineKeyboardButton("🛡️ Join Escrow Group (@Realearnerescrow)", url=get_escrow_link()))
+        markup.add(InlineKeyboardButton("👥 Join Main Group (@Realearner80)", url=MAIN_GROUP["link"]))
+        markup.add(InlineKeyboardButton("💬 Join WhatsApp Group", url=get_whatsapp_link()))
+        markup.add(InlineKeyboardButton("✅ Joined All / Verify", callback_data="check_join"))
         bot.send_message(
             user_id,
-            f"👋 <b>Welcome {html.escape(fname)}!</b>\n\nBot use karne aur paise kamane ke liye pehle hamare <b>Channel aur Group dono</b> ko join karein:\n\n1️⃣ {MAIN_CHANNEL['link']}\n2️⃣ {MAIN_GROUP['link']}",
+            f"👋 <b>Welcome {html.escape(fname)}!</b>\n\n"
+            f"Bot use karne aur paise kamane ke liye pehle hamare <b>Channel aur Escrow Group</b> ko join karna zaroori hai:\n\n"
+            f"1️⃣ <b>Channel:</b> {MAIN_CHANNEL['link']}\n"
+            f"2️⃣ <b>Escrow Group:</b> {get_escrow_link()}\n"
+            f"3️⃣ <b>Main Group:</b> {MAIN_GROUP['link']}\n"
+            f"4️⃣ <b>WhatsApp Group:</b> {get_whatsapp_link()}\n\n"
+            f"👇 Join karne ke baad niche <b>✅ Joined All / Verify</b> dabayein:",
             reply_markup=markup,
             parse_mode="HTML",
             disable_web_page_preview=True
@@ -889,7 +919,7 @@ def check_join_callback(call):
         verify_and_reward(user_id)
         bot.send_message(user_id, "✅ Verification Successful! Ab aap earning shuru kar sakte hain.", reply_markup=main_menu())
     else:
-        bot.answer_callback_query(call.id, "❌ Pehle Channel (@Realearner8) join karein!", show_alert=True)
+        bot.answer_callback_query(call.id, "❌ Pehle @Realearner8 Channel aur @Realearnerescrow Group dono join karein!", show_alert=True)
 
 # --- OFFICIAL GROUPS & ESCROW COMMUNITY HUB ---
 @bot.message_handler(func=lambda m: m.text == "🌐 Official Groups & Escrow")
@@ -903,8 +933,8 @@ def official_groups_hub(message):
 
     markup = InlineKeyboardMarkup()
     markup.add(InlineKeyboardButton("📢 Official Telegram Channel (@Realearner8)", url=MAIN_CHANNEL["link"]))
-    markup.add(InlineKeyboardButton("👥 Official Telegram Group (@Realearner80)", url=MAIN_GROUP["link"]))
     markup.add(InlineKeyboardButton("🛡️ Trusted Escrow Group (@Realearnerescrow)", url=escrow_url))
+    markup.add(InlineKeyboardButton("👥 Official Telegram Group (@Realearner80)", url=MAIN_GROUP["link"]))
     markup.add(InlineKeyboardButton("💬 Join WhatsApp Earning Group", url=wa_url))
 
     bot.send_message(
