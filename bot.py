@@ -14,6 +14,8 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 
 MAIN_CHANNEL = {"username": "@Realearner8", "link": "https://t.me/Realearner8", "label": "📢 Join Channel (@Realearner8)"}
 MAIN_GROUP = {"username": "@Realearner80", "link": "https://t.me/Realearner80", "label": "👥 Join Group (@Realearner80)"}
+DEFAULT_ESCROW_LINK = "https://t.me/Realearnerescrow"
+DEFAULT_WHATSAPP_LINK = "https://chat.whatsapp.com/GlExsHXbvaKD8RpVai5P4W?s=cl&p=a&iam=2"
 
 ADMIN_ID = 6674128951
 DEFAULT_UPI = "9350609552@fam"
@@ -259,6 +261,12 @@ def set_setting(key, value):
         (key, value)
     )
 
+def get_escrow_link():
+    return get_setting("escrow_link", DEFAULT_ESCROW_LINK)
+
+def get_whatsapp_link():
+    return get_setting("whatsapp_link", DEFAULT_WHATSAPP_LINK)
+
 def get_sl_reward():
     try:
         return float(get_setting("sl_reward", str(DEFAULT_SL_REWARD)))
@@ -366,7 +374,8 @@ def main_menu():
     markup.row("💼 Buy / Sell Accounts", "⚡ VIP Pass (Instant)")
     markup.row("🎟️ Promo Code", "🏆 Leaderboard")
     markup.row("🎯 Refer Milestones", "📊 My Profile")
-    markup.row("💸 Withdraw", "🆘 Support / Help")
+    markup.row("🌐 Official Groups & Escrow", "💸 Withdraw")
+    markup.row("🆘 Support / Help")
     return markup
 
 # --- ADMIN PANEL & COMMANDS ---
@@ -383,10 +392,12 @@ def admin_help(message):
     bot.send_message(
         ADMIN_ID,
         f"👑 <b>ADMIN CONTROL PANEL (☁️ CLOUD DB)</b>\n\n"
-        f"👤 <b>User Tools:</b>\n"
+        f"👤 <b>User & Group Links Tools:</b>\n"
         f"• Check User: <code>/userinfo USER_ID</code>\n"
         f"• Add/Cut Bal: <code>/addbal USER_ID 50</code> (or <code>-50</code>)\n"
-        f"• Footer Contact ({contact_u}): <code>/setcontact @realearner2</code>\n\n"
+        f"• Footer Contact ({contact_u}): <code>/setcontact @realearner2</code>\n"
+        f"• Change WhatsApp Link: <code>/setwhatsapp LINK</code>\n"
+        f"• Change Escrow Link: <code>/setescrow LINK</code>\n\n"
         f"💼 <b>1. Sell Rates (User Sells to You):</b>\n"
         f"• Gmail: <code>/setrate gmail 10</code> | <code>/offrate gmail</code>\n"
         f"• Cloud: <code>/setrate cloud 150</code> | <code>/offrate cloud</code>\n"
@@ -394,7 +405,6 @@ def admin_help(message):
         f"• Telegram: <code>/setrate telegram 30</code> | <code>/offrate telegram</code>\n\n"
         f"🛒 <b>2. Buy Stock (User Buys from You):</b>\n"
         f"• Add Stock: <code>/addstock Category | Price | Details</code>\n"
-        f"  (Ex: <code>/addstock Gmail | 15 | abc@gmail.com : pass123</code>)\n"
         f"• View/Del Stock: <code>/liststock</code> | <code>/delstock ID</code>\n\n"
         f"💸 <b>3. Give ₹1 Get ₹2 ({dbl_status}):</b>\n"
         f"• Set Offer: <code>/setdouble 1 2</code> | <code>/offdouble</code>\n\n"
@@ -408,6 +418,24 @@ def admin_help(message):
         f"• Lifafa: <code>/addcode REAL7 2 7</code> | <code>/insights</code> | <code>/paytop10</code> | <code>/broadcast MSG</code>",
         parse_mode="HTML"
     )
+
+@bot.message_handler(commands=['setwhatsapp'])
+def set_whatsapp_link_cmd(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    link = message.text.replace("/setwhatsapp", "", 1).strip()
+    if link.startswith("http"):
+        set_setting("whatsapp_link", link)
+        bot.send_message(ADMIN_ID, f"✅ WhatsApp Group link updated!\n{link}", disable_web_page_preview=True)
+
+@bot.message_handler(commands=['setescrow'])
+def set_escrow_link_cmd(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    link = message.text.replace("/setescrow", "", 1).strip()
+    if link.startswith("http"):
+        set_setting("escrow_link", link)
+        bot.send_message(ADMIN_ID, f"✅ Escrow Group link updated!\n{link}", disable_web_page_preview=True)
 
 @bot.message_handler(commands=['setcontact'])
 def set_footer_contact(message):
@@ -502,7 +530,7 @@ def add_account_stock(message):
     raw = message.text.replace("/addstock", "", 1).strip()
     parts = [p.strip() for p in raw.split("|")]
     if len(parts) < 3:
-        bot.send_message(ADMIN_ID, "❌ Format:\n<code>/addstock Category | Price | Email/Number & Pass</code>\nExample:\n<code>/addstock WhatsApp Account | 45 | +919876543210 (OTP Ready)</code>", parse_mode="HTML")
+        bot.send_message(ADMIN_ID, "❌ Format:\n<code>/addstock Category | Price | Email/Number & Pass</code>", parse_mode="HTML")
         return
     cat, pr_str, creds = parts[0], parts[1], parts[2]
     try:
@@ -556,7 +584,7 @@ def set_double_offer(message):
     set_setting("double_give", fmt_rs(g))
     set_setting("double_get", fmt_rs(r))
     db_query("UPDATE users SET double_done = 0")
-    bot.send_message(ADMIN_ID, f"✅ <b>Give ₹{fmt_rs(g)} Get ₹{fmt_rs(r)} Offer ON!</b> (Sabhi users 1 baar claim kar sakte hain)", parse_mode="HTML", reply_markup=main_menu())
+    bot.send_message(ADMIN_ID, f"✅ <b>Give ₹{fmt_rs(g)} Get ₹{fmt_rs(r)} Offer ON!</b>", parse_mode="HTML", reply_markup=main_menu())
 
 @bot.message_handler(commands=['offdouble'])
 def off_double_offer(message):
@@ -863,6 +891,34 @@ def check_join_callback(call):
     else:
         bot.answer_callback_query(call.id, "❌ Pehle Channel (@Realearner8) join karein!", show_alert=True)
 
+# --- OFFICIAL GROUPS & ESCROW COMMUNITY HUB ---
+@bot.message_handler(func=lambda m: m.text == "🌐 Official Groups & Escrow")
+def official_groups_hub(message):
+    user_id = message.from_user.id
+    if not is_joined_all(user_id):
+        return start(message)
+
+    escrow_url = get_escrow_link()
+    wa_url = get_whatsapp_link()
+
+    markup = InlineKeyboardMarkup()
+    markup.add(InlineKeyboardButton("📢 Official Telegram Channel (@Realearner8)", url=MAIN_CHANNEL["link"]))
+    markup.add(InlineKeyboardButton("👥 Official Telegram Group (@Realearner80)", url=MAIN_GROUP["link"]))
+    markup.add(InlineKeyboardButton("🛡️ Trusted Escrow Group (@Realearnerescrow)", url=escrow_url))
+    markup.add(InlineKeyboardButton("💬 Join WhatsApp Earning Group", url=wa_url))
+
+    bot.send_message(
+        user_id,
+        "🌐 <b>OFFICIAL COMMUNITIES & ESCROW GROUP</b>\n\n"
+        "• 📢 <b>Channel:</b> Daily earning updates, promo codes aur payment proofs.\n"
+        "• 🛡️ <b>Escrow Group (@Realearnerescrow):</b> Safe & 100% trusted buyer-seller deals ke liye.\n"
+        "• 💬 <b>WhatsApp Group:</b> Fast task updates aur direct chat ke liye.\n\n"
+        "👇 Niche buttons par tap karke sabhi groups join karein:",
+        reply_markup=markup,
+        parse_mode="HTML",
+        disable_web_page_preview=True
+    )
+
 # --- 1. BUY / SELL ACCOUNTS (GMAIL, CLOUD, WHATSAPP, TELEGRAM) ---
 @bot.message_handler(func=lambda m: m.text == "💼 Buy / Sell Accounts")
 def buy_sell_hub(message):
@@ -873,12 +929,15 @@ def buy_sell_hub(message):
     markup = InlineKeyboardMarkup()
     markup.add(InlineKeyboardButton("💰 Sell Accounts (Paise Kamayein)", callback_data="hub_sell"))
     markup.add(InlineKeyboardButton("🛒 Buy Accounts (Accounts Khareedein)", callback_data="hub_buy"))
+    markup.add(InlineKeyboardButton("🛡️ Safe Deal via Escrow Group", url=get_escrow_link()))
+    markup.add(InlineKeyboardButton("💬 Join WhatsApp Group", url=get_whatsapp_link()))
 
     bot.send_message(
         user_id,
         "💼 <b>ACCOUNT BUY & SELL MARKETPLACE</b>\n\n"
         "• <b>Sell Accounts:</b> Apne fresh Gmail, Google Cloud, WhatsApp ya Telegram accounts bech kar turant wallet mein paise paayein.\n"
-        "• <b>Buy Accounts:</b> Ready Gmail, Cloud, WhatsApp ya Telegram accounts khareedein.\n\n"
+        "• <b>Buy Accounts:</b> Ready Gmail, Cloud, WhatsApp ya Telegram accounts khareedein.\n"
+        "• <b>Escrow Deal:</b> P2P safe deal ke liye hamara <b>@Realearnerescrow</b> group join karein.\n\n"
         "👇 Niche se option chunein:",
         reply_markup=markup,
         parse_mode="HTML"
@@ -997,7 +1056,7 @@ def open_buy_menu(call):
     user_id = call.from_user.id
     rows = db_query("SELECT id, category, price FROM account_stock WHERE sold = 0 ORDER BY id", fetch="all") or []
     if not rows:
-        bot.answer_callback_query(call.id, "⏳ Abhi stock empty hai! Jald hi naye accounts add honge.", show_alert=True)
+        bot.answer_callback_query(call.id, "⏳ Abhi stock empty hai! Escrow group (@Realearnerescrow) check karein.", show_alert=True)
         return
 
     markup = InlineKeyboardMarkup()
@@ -1005,7 +1064,7 @@ def open_buy_menu(call):
         markup.add(InlineKeyboardButton(f"🛒 {cat} — ₹{fmt_rs(pr)}", callback_data=f"buystock_{sid}"))
 
     bot.edit_message_text(
-        "🛒 <b>BUY READY ACCOUNTS</b>\n\nNiche available stock mein se account chunein (Wallet balance ya UPI se khareed sakte hain):",
+        "🛒 <b>BUY READY ACCOUNTS</b>\n\nNiche available stock mein se account chunein:",
         user_id,
         call.message.message_id,
         reply_markup=markup,
@@ -1025,7 +1084,7 @@ def select_buy_stock(call):
     bal = get_balance(user_id)
     markup = InlineKeyboardMarkup()
     if bal >= pr:
-        markup.add(InlineKeyboardButton(f"💳 Pay via Wallet (Instant Delivery)", callback_data=f"buywallet_{sid}"))
+        markup.add(InlineKeyboardButton("💳 Pay via Wallet (Instant Delivery)", callback_data=f"buywallet_{sid}"))
     markup.add(InlineKeyboardButton(f"📲 Pay ₹{fmt_rs(pr)} via UPI", callback_data=f"buyupi_{sid}"))
 
     bot.send_message(
@@ -1523,8 +1582,10 @@ def support_help_menu(message):
         return start(message)
     markup = InlineKeyboardMarkup()
     markup.add(InlineKeyboardButton("💬 Message Admin / Support", callback_data="contact_admin"))
+    markup.add(InlineKeyboardButton("🛡️ Escrow Group (@Realearnerescrow)", url=get_escrow_link()))
+    markup.add(InlineKeyboardButton("💬 Join WhatsApp Group", url=get_whatsapp_link()))
     markup.add(InlineKeyboardButton("📢 Official Channel", url=MAIN_CHANNEL["link"]))
-    bot.send_message(user_id, "🆘 <b>HELP & SUPPORT CENTER</b>\n\nNiche button dabakar seedha Admin ko message bhejein:", reply_markup=markup, parse_mode="HTML")
+    bot.send_message(user_id, "🆘 <b>HELP & SUPPORT CENTER</b>\n\nNiche button dabakar seedha Admin ko message bhejein ya hamare groups join karein:", reply_markup=markup, parse_mode="HTML")
 
 @bot.callback_query_handler(func=lambda call: call.data == "contact_admin")
 def ask_support_msg(call):
@@ -1665,7 +1726,8 @@ def refer_link(message):
     link = f"https://t.me/{bot.get_me().username}?start={user_id}"
     markup = InlineKeyboardMarkup()
     markup.add(InlineKeyboardButton("📢 Official Channel", url=MAIN_CHANNEL["link"]))
-    markup.add(InlineKeyboardButton("👥 Official Group", url=MAIN_GROUP["link"]))
+    markup.add(InlineKeyboardButton("🛡️ Escrow Group", url=get_escrow_link()))
+    markup.add(InlineKeyboardButton("💬 WhatsApp Group", url=get_whatsapp_link()))
     bot.send_message(user_id, f"🎁 <b>Har Valid Refer par ₹{fmt_rs(REFER_BONUS)} Kamayein!</b>\n\n🔗 <b>Aapka Link:</b>\n<code>{link}</code>", reply_markup=markup, parse_mode="HTML")
 
 @bot.message_handler(func=lambda m: m.text == "💸 Withdraw")
